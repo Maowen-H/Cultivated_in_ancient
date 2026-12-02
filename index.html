@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#243b34" />
+    <meta name="description" content="《我在古代当家：从一亩地开始》古风人生经营游戏网页原型" />
+    <title>我在古代当家：从一亩地开始</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="game-shell" aria-live="polite">
+      <button class="audio-toggle" id="audio-toggle" type="button" aria-pressed="false">
+        声音：开启
+      </button>
+
+      <section class="screen screen--welcome" id="welcome-screen" aria-labelledby="game-title">
+        <div class="seal" aria-hidden="true">当家</div>
+        <p class="eyebrow">古风人生经营选择游戏</p>
+        <h1 class="game-title" id="game-title">《我在古代当家：从一亩地开始》</h1>
+        <p class="intro">从出生与家门起步，在烟火人间经营自己的一生。</p>
+
+        <button class="primary-button" id="start-button" type="button">开始游戏</button>
+        <p class="version-note">Alpha 0.1.0 · 网页原型 · 第一阶段</p>
+      </section>
+
+      <section
+        class="screen screen--choice"
+        id="gender-screen"
+        aria-labelledby="gender-title"
+        hidden
+      >
+        <header class="section-heading">
+          <p class="eyebrow">人物初定</p>
+          <h2 id="gender-title" tabindex="-1">选择性别</h2>
+          <!-- <p>架空世界中，男女都可以务农、经商、读书或经营家业。</p> -->
+        </header>
+
+        <div class="simple-choice-list" id="gender-options" aria-label="性别选项">
+          <button class="simple-choice" type="button" data-gender="male" aria-pressed="false">
+            <span aria-hidden="true">男</span>
+            <strong>男性</strong>
+          </button>
+          <button class="simple-choice" type="button" data-gender="female" aria-pressed="false">
+            <span aria-hidden="true">女</span>
+            <strong>女性</strong>
+          </button>
+        </div>
+
+        <div class="selection-actions">
+          <p id="gender-status">请选择性别</p>
+          <button class="primary-button" id="confirm-gender-button" type="button" disabled>
+            下一步
+          </button>
+        </div>
+      </section>
+
+      <section
+        class="screen screen--identity"
+        id="identity-screen"
+        aria-labelledby="identity-title"
+        hidden
+      >
+        <header class="section-heading">
+          <p class="eyebrow">初入尘世</p>
+          <h2 id="identity-title" tabindex="-1">选择出身</h2>
+          <p>出身只决定家庭背景与初始条件，不限制未来道路。</p>
+        </header>
+
+        <div class="identity-list" aria-label="可选身份">
+          <button
+            class="identity-card"
+            type="button"
+            data-identity="fallen-gentry"
+            aria-pressed="false"
+          >
+            <span class="identity-icon" aria-hidden="true">书</span>
+            <div class="identity-copy">
+              <h3>落魄世家</h3>
+              <p>旧宅尚在，家道中落。</p>
+            </div>
+            <span class="selection-mark" aria-hidden="true">选</span>
+          </button>
+
+          <button
+            class="identity-card"
+            type="button"
+            data-identity="poor-scholar"
+            aria-pressed="false"
+          >
+            <span class="identity-icon" aria-hidden="true">文</span>
+            <div class="identity-copy">
+              <h3>寒门书生</h3>
+              <p>家境清贫，盼凭才学出头。</p>
+            </div>
+            <span class="selection-mark" aria-hidden="true">选</span>
+          </button>
+
+          <button
+            class="identity-card"
+            type="button"
+            data-identity="freeholder"
+            aria-pressed="false"
+          >
+            <span class="identity-icon" aria-hidden="true">农</span>
+            <div class="identity-copy">
+              <h3>自耕农家</h3>
+              <p>有田可种，靠双手谋生。</p>
+            </div>
+            <span class="selection-mark" aria-hidden="true">选</span>
+          </button>
+
+          <button
+            class="identity-card"
+            type="button"
+            data-identity="merchant-branch"
+            aria-pressed="false"
+          >
+            <span class="identity-icon" aria-hidden="true">商</span>
+            <div class="identity-copy">
+              <h3>商户旁支</h3>
+              <p>略有本钱，想闯出自己的生意。</p>
+            </div>
+            <span class="selection-mark" aria-hidden="true">选</span>
+          </button>
+        </div>
+
+        <div class="selection-actions">
+          <p id="selection-status">请选择一种身份</p>
+          <button class="primary-button" id="confirm-identity-button" type="button" disabled>
+            下一步
+          </button>
+          <button class="text-button" id="back-to-gender-button" type="button">返回选择性别</button>
+        </div>
+      </section>
+
+      <section
+        class="screen screen--choice"
+        id="family-screen"
+        aria-labelledby="family-title"
+        hidden
+      >
+        <header class="section-heading">
+          <p class="eyebrow">旧族余脉</p>
+          <h2 id="family-title" tabindex="-1">选择家族</h2>
+          <p>家族会影响姓氏、家庭背景与童年片段。</p>
+        </header>
+
+        <article class="family-draw-card" aria-live="polite">
+          <span>本次家族</span>
+          <h3 id="family-name"></h3>
+          <p id="family-description"></p>
+          <p class="family-surname">角色姓氏：<strong id="family-surname"></strong></p>
+        </article>
+
+        <div class="selection-actions">
+          <button class="small-button family-reroll" id="random-family-button" type="button">
+            换一家
+          </button>
+          <p id="family-status">正在抽取家族</p>
+          <button class="primary-button" id="confirm-family-button" type="button" disabled>
+            下一步
+          </button>
+          <button class="text-button" id="back-to-identity-button" type="button">返回选择出身</button>
+        </div>
+      </section>
+
+      <section
+        class="screen screen--profile"
+        id="profile-screen"
+        aria-labelledby="profile-title"
+        hidden
+      >
+        <header class="section-heading">
+          <p class="eyebrow">姓名与形象</p>
+          <h2 id="profile-title" tabindex="-1">姓名与头像</h2>
+          <p id="profile-context"></p>
+        </header>
+
+        <div class="profile-editor">
+          <div class="avatar-randomizer">
+            <div class="profile-avatar" id="profile-avatar" aria-hidden="true"></div>
+            <button class="small-button" id="random-avatar-button" type="button">换头像</button>
+            <small>年龄变化会切换同一形象</small>
+          </div>
+
+          <div class="name-editor">
+            <div class="name-parts">
+              <div class="name-part">
+                <label for="character-surname">姓</label>
+                <input id="character-surname" type="text" maxlength="2" autocomplete="off" />
+                <button class="small-button" id="random-surname-button" type="button">
+                  换一个姓
+                </button>
+              </div>
+              <div class="name-part">
+                <label for="character-given-name">名</label>
+                <input id="character-given-name" type="text" maxlength="6" autocomplete="off" />
+                <button class="small-button" id="random-given-name-button" type="button">
+                  换一个名
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="selection-actions">
+          <p id="profile-status">正在生成人物资料</p>
+          <button class="primary-button" id="confirm-profile-button" type="button" disabled>
+            进入童年序章
+          </button>
+          <button class="text-button" id="back-from-profile-button" type="button">返回上一步</button>
+        </div>
+      </section>
+
+      <section
+        class="screen screen--childhood"
+        id="childhood-screen"
+        aria-labelledby="childhood-title"
+        hidden
+      >
+        <header class="section-heading childhood-heading">
+          <p class="eyebrow">零至十四岁</p>
+          <h2 id="childhood-title" tabindex="-1">童年成长序章</h2>
+        </header>
+
+        <article class="childhood-card">
+          <div class="childhood-avatar" id="childhood-avatar" aria-hidden="true"></div>
+          <p class="childhood-age" id="childhood-age"></p>
+          <h3 class="childhood-fragment-title" id="childhood-fragment-title"></h3>
+          <p class="childhood-text" id="childhood-text"></p>
+          <div class="childhood-growth" id="childhood-growth" aria-live="polite"></div>
+          <div class="childhood-dots" id="childhood-dots" aria-hidden="true"></div>
+          <p class="childhood-progress" id="childhood-progress">1/15</p>
+        </article>
+        <div class="childhood-controls" aria-label="回顾播放控制">
+          <button class="small-button" id="childhood-prev" type="button" aria-label="上一段">← 上一段</button>
+          <button class="small-button" id="childhood-play-toggle" type="button" aria-pressed="false">暂停</button>
+          <button class="small-button" id="childhood-next" type="button" aria-label="下一段">下一段 →</button>
+        </div>
+        <button class="text-button childhood-continue" id="childhood-continue-button" type="button">跳过回顾</button>
+      </section>
+
+      <section
+        class="screen screen--opening"
+        id="opening-screen"
+        aria-labelledby="opening-title"
+        hidden
+      >
+        <header class="section-heading opening-heading">
+          <p class="eyebrow">我在古代当家：从一亩地开始</p>
+          <h2 id="opening-title" tabindex="-1">十五岁 · 开局面板</h2>
+        </header>
+
+        <article class="opening-panel">
+          <div class="identity-summary">
+            <div class="opening-avatar" id="panel-avatar" aria-hidden="true"></div>
+            <div>
+              <span class="summary-label">十五岁</span>
+              <h3 id="panel-name">姓名</h3>
+              <p class="identity-meta">
+                <span id="panel-gender"></span> · <span id="panel-identity">落魄世家</span>
+              </p>
+              <p class="family-meta" id="panel-family"></p>
+            </div>
+          </div>
+
+          <dl class="resource-list" aria-label="初始资源">
+            <div>
+              <dt>银钱</dt>
+              <dd><strong id="panel-money">0</strong> 两</dd>
+            </div>
+            <div>
+              <dt>田产</dt>
+              <dd><strong id="panel-land">0</strong> 亩</dd>
+            </div>
+          </dl>
+
+          <div class="ability-section">
+            <h3>人物能力</h3>
+            <div class="childhood-summary" id="childhood-summary"></div>
+            <dl class="ability-list">
+              <div>
+                <dt>才学</dt>
+                <dd><strong id="panel-intellect">0</strong><span>/ 100</span></dd>
+              </div>
+              <div>
+                <dt>务农</dt>
+                <dd><strong id="panel-farming">0</strong><span>/ 100</span></dd>
+              </div>
+              <div>
+                <dt>经商</dt>
+                <dd><strong id="panel-commerce">0</strong><span>/ 100</span></dd>
+              </div>
+              <div>
+                <dt>魅力</dt>
+                <dd><strong id="panel-charm">0</strong><span>/ 100</span></dd>
+              </div>
+              <div>
+                <dt>勤勉</dt>
+                <dd><strong id="panel-diligence">0</strong><span>/ 100</span></dd>
+              </div>
+            </dl>
+
+            <div class="reroll-controls">
+              <p id="reroll-status" aria-live="polite">免费重掷：5/5</p>
+              <button class="reroll-button" id="reroll-button" type="button">重掷能力</button>
+            </div>
+          </div>
+
+        </article>
+
+        <div class="opening-actions">
+          <button class="primary-button" id="enter-game-button" type="button">十五岁 · 进入人生</button>
+          <button class="secondary-button" id="reselect-button" type="button">重选身份</button>
+        </div>
+      </section>
+
+      <section
+        class="screen screen--event"
+        id="event-screen"
+        aria-labelledby="event-title"
+        hidden
+      >
+        <header class="life-statusbar" aria-label="当前人生状态">
+          <div class="statusbar-primary">
+            <strong id="status-age">15岁</strong>
+            <span id="phase-label">第一年 · 年初</span>
+            <button class="statusbar-value" id="status-money" type="button">银钱 0 文</button>
+            <button class="statusbar-value" id="status-net" type="button">预计结余 0 文</button>
+          </div>
+          <div class="statusbar-secondary">
+            <span id="event-progress"></span>
+            <span>年度重心：<strong id="status-focus">尚未选择</strong></span>
+          </div>
+        </header>
+
+        <div class="life-dashboard">
+          <div class="goal-stack">
+            <button class="stage-goal" id="stage-goal-card" type="button" aria-label="查看六年长期目标详情">
+              <span>六年之志</span>
+              <strong id="stage-goal-title"></strong>
+              <span class="goal-progress-track"><i id="stage-goal-bar"></i></span>
+              <small id="stage-goal-progress"></small>
+            </button>
+            <article class="annual-goal" id="annual-goal-card" aria-label="本年目标" hidden>
+              <span>本年目标</span>
+              <strong id="annual-goal-title"></strong>
+              <small id="annual-goal-progress"></small>
+            </article>
+          </div>
+          <div class="recent-changes" id="recent-changes" aria-live="polite" hidden></div>
+
+          <p class="settlement-toast" id="settlement-toast" aria-live="polite" hidden></p>
+
+          <section class="current-event-region" id="current-event-region" aria-label="当前事件">
+            <div class="stage-modal-backdrop" id="stage-modal-backdrop" hidden></div>
+            <article class="event-card event-card--inline" id="stage-modal" role="region" aria-labelledby="event-title" aria-live="polite">
+              <span class="event-category" id="event-category"></span>
+              <h2 id="event-title" tabindex="-1"></h2>
+              <p class="event-description" id="event-description"></p>
+
+              <div class="event-options" id="event-options" aria-label="事件选项"></div>
+
+              <div class="event-result" id="event-result" aria-live="polite" hidden>
+                <h3 tabindex="-1">抉择之后</h3>
+                <p id="event-result-text"></p>
+                <ul class="result-notices" id="result-notices"></ul>
+                <ul class="effect-list" id="effect-list" aria-label="数值变化"></ul>
+                <button class="primary-button" id="next-event-button" type="button">继续</button>
+              </div>
+            </article>
+          </section>
+
+          <dl class="economy-summary" aria-label="家庭月度收支预估">
+            <div><dt>当前银钱</dt><dd id="economy-money">0 文</dd></div>
+            <div><dt>预计收入</dt><dd id="economy-income">0 文</dd></div>
+            <div><dt>预计支出</dt><dd id="economy-expense">0 文</dd></div>
+            <div><dt>预计结余</dt><dd id="economy-net">0 文</dd></div>
+          </dl>
+
+          <dl class="event-stats" aria-label="当前状态">
+            <div><dt>银钱</dt><dd id="event-stat-money">0</dd></div>
+            <div><dt>田产</dt><dd id="event-stat-land">0</dd></div>
+            <div><dt>储粮</dt><dd id="event-stat-grain">0</dd></div>
+            <div><dt>名望</dt><dd id="event-stat-reputation">0</dd></div>
+          </dl>
+
+          <div class="system-summaries" aria-label="家庭系统摘要">
+            <p><span>家庭成员</span><strong id="household-summary">1 人</strong></p>
+            <p><span>家庭资产</span><strong id="asset-summary">0 项</strong></p>
+            <p><span>当前传闻</span><strong id="rumor-summary">暂无</strong></p>
+            <p><span>市集机会</span><strong id="market-summary">暂无</strong></p>
+            <p><span>本年结余</span><strong id="year-net-summary">0 文</strong></p>
+          </div>
+        </div>
+
+        <nav class="life-tool-nav" aria-label="查看游戏信息">
+          <button type="button" data-tool-panel="character">人物</button>
+          <button type="button" data-tool-panel="inventory">行囊</button>
+          <button type="button" data-tool-panel="assets">家业</button>
+          <button type="button" data-tool-panel="relations">关系</button>
+          <button type="button" data-tool-panel="ledger">账本</button>
+        </nav>
+
+        <div class="render-targets" hidden aria-hidden="true">
+          <dl class="ledger-abilities">
+            <div><dt>才学</dt><dd id="event-stat-intellect">0</dd></div>
+            <div><dt>务农</dt><dd id="event-stat-farming">0</dd></div>
+            <div><dt>经商</dt><dd id="event-stat-commerce">0</dd></div>
+            <div><dt>魅力</dt><dd id="event-stat-charm">0</dd></div>
+            <div><dt>勤勉</dt><dd id="event-stat-diligence">0</dd></div>
+          </dl>
+          <ul id="experience-list"></ul>
+          <ul id="item-list"></ul>
+          <ul id="relationship-list"></ul>
+          <div class="economy-panel-body" id="household-list"></div>
+          <div class="economy-panel-body" id="ledger-list"></div>
+          <div id="asset-list"></div>
+          <div id="market-panel-container"><div id="market-list"></div></div>
+          <div id="rumor-panel"></div>
+        </div>
+      </section>
+
+      <section
+        class="screen screen--ending"
+        id="ending-screen"
+        aria-labelledby="ending-title"
+        hidden
+      >
+        <header class="section-heading ending-heading">
+          <p class="eyebrow">第一阶段人生小结</p>
+          <h2 id="ending-title" tabindex="-1"></h2>
+          <p id="ending-age"></p>
+        </header>
+
+        <article class="ending-card">
+          <div class="ending-goal">
+            <span>阶段目标</span>
+            <strong id="ending-goal-status"></strong>
+            <p id="ending-goal-text"></p>
+          </div>
+          <p class="ending-summary" id="ending-summary"></p>
+
+          <dl class="ending-stats" aria-label="结局状态">
+            <div><dt>银钱</dt><dd id="ending-money">0</dd></div>
+            <div><dt>田产</dt><dd id="ending-land">0</dd></div>
+            <div><dt>名望</dt><dd id="ending-reputation">0</dd></div>
+            <div><dt>最突出能力</dt><dd id="ending-ability"></dd></div>
+          </dl>
+
+          <div class="ending-details">
+            <section><h3>六年要事</h3><ul id="ending-experiences"></ul></section>
+            <section><h3>关键人物</h3><ul id="ending-relationships"></ul></section>
+            <section><h3>家业与物品</h3><ul id="ending-items"></ul></section>
+          </div>
+
+          <section class="chapter-hook" aria-labelledby="chapter-hook-title">
+            <span>下一段人生</span>
+            <h3 id="chapter-hook-title"></h3>
+            <p id="chapter-hook-text"></p>
+            <div id="chapter-hook-options"></div>
+            <small id="chapter-hook-status"></small>
+          </section>
+        </article>
+
+        <button class="primary-button ending-restart" id="restart-button" type="button">
+          再开一局
+        </button>
+        <p class="coming-soon">继续完整人生 · 后续开放</p>
+      </section>
+    </main>
+
+    <dialog class="item-dialog tool-drawer" id="item-dialog" aria-labelledby="item-dialog-title">
+      <form method="dialog" class="item-dialog-card tool-drawer-card">
+        <div class="item-dialog-heading">
+          <div>
+            <span id="item-dialog-category"></span>
+            <h2 id="item-dialog-title">行囊</h2>
+          </div>
+          <button class="small-button" value="cancel" type="submit">关闭</button>
+        </div>
+        <div id="item-dialog-content"></div>
+      </form>
+    </dialog>
+
+    <audio id="bgm-audio" src="assets/audio/bgm.mp3" loop preload="metadata"></audio>
+    <!-- 音效文件尚未提供；保留元素与约定，避免发布时请求不存在的资源。 -->
+    <audio id="coin-audio" preload="none"></audio>
+    <audio id="reputation-audio" preload="none"></audio>
+    <audio id="important-audio" preload="none"></audio>
+    <audio id="warning-audio" preload="none"></audio>
+    <audio id="expense-audio" preload="none"></audio>
+
+    <script src="setup-data.js"></script>
+    <script src="avatar-data.js"></script>
+    <script src="progression-data.js"></script>
+    <script src="life-data.js"></script>
+    <script src="economy-data.js"></script>
+    <script src="characters.js"></script>
+    <script src="events.js"></script>
+    <script src="story-data.js"></script>
+    <script src="mainline-data.js"></script>
+    <script src="event-pool-data.js"></script>
+    <script src="social-data.js"></script>
+    <script src="game-engine.js"></script>
+    <script src="progression-engine.js"></script>
+    <script src="economy-engine.js"></script>
+    <script src="social-engine.js"></script>
+    <script src="item-actions.js"></script>
+    <script src="chapter-hook.js"></script>
+    <script src="event-scheduler.js"></script>
+    <script src="script.js"></script>
+  </body>
+</html>

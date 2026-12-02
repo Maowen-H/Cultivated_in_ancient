@@ -1,0 +1,30 @@
+# macOS / Windows
+.DS_Store
+**/.DS_Store
+Thumbs.db
+
+# Dependencies and generated output
+node_modules/
+coverage/
+
+# Temporary files and logs
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+
+# Editor and tool caches
+.vscode/
+.idea/
+.history/
+.cache/
+*.swp
+*.swo
+
+# Local environment files
+.env
+.env.*
+!.env.example
