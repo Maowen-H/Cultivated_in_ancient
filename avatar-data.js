@@ -17,6 +17,21 @@
     middle: "0% 100%",
     elder: "100% 100%",
   };
+  const imageLoads = new Map();
+
+  function preload(gender, avatarId, age) {
+    const frame = frameFor(gender, avatarId, age);
+    if (!imageLoads.has(frame.src)) {
+      const image = new Image();
+      const pending = new Promise((resolve) => {
+        image.addEventListener("load", () => resolve(true), { once: true });
+        image.addEventListener("error", () => resolve(false), { once: true });
+      });
+      imageLoads.set(frame.src, pending);
+      image.src = frame.src;
+    }
+    return imageLoads.get(frame.src);
+  }
 
   function stageForAge(age) {
     if (age <= 2) return "infant";
@@ -85,10 +100,12 @@
     const fallback = document.createElement("span");
     fallback.className = "avatar-placeholder";
     fallback.textContent = fallbackText;
-    const probe = new Image();
-    probe.addEventListener("load", () => { fallback.hidden = true; sprite.hidden = false; });
-    probe.addEventListener("error", () => { fallback.hidden = false; sprite.hidden = true; });
-    probe.src = frame.src;
+    sprite.hidden = true;
+    preload(gender, avatarId, age).then((loaded) => {
+      if (!container.contains(sprite)) return;
+      fallback.hidden = loaded;
+      sprite.hidden = !loaded;
+    });
     container.replaceChildren(sprite, fallback);
     return frame;
   }
@@ -103,6 +120,7 @@
     randomAvatar,
     repairAvatarState,
     frameFor,
+    preload,
     render,
   };
 })();

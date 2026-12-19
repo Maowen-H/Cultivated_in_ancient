@@ -55,6 +55,23 @@ const statusMoney = document.querySelector("#status-money");
 const statusNet = document.querySelector("#status-net");
 const statusFocus = document.querySelector("#status-focus");
 const statusIdentity = document.querySelector("#status-identity");
+const statusAvatar = document.querySelector("#status-avatar");
+const statusName = document.querySelector("#status-name");
+const statusRole = document.querySelector("#status-role");
+const statusReputation = document.querySelector("#status-reputation");
+const statusAbilities = document.querySelector("#status-abilities");
+const settingsButton = document.querySelector("#settings-button");
+const sceneStage = document.querySelector("#scene-stage");
+const sceneName = document.querySelector("#scene-name");
+const sceneNotice = document.querySelector("#scene-notice");
+const sceneCast = document.querySelector("#scene-cast");
+const sceneSpecialArt = document.querySelector("#scene-special-art");
+const eventImportantArt = document.querySelector("#event-important-art");
+const lifeDashboard = document.querySelector(".life-dashboard");
+const lifePage = document.querySelector("#life-page");
+const lifePageTitle = document.querySelector("#life-page-title");
+const lifePageIcon = document.querySelector("#life-page-icon");
+const lifePageContent = document.querySelector("#life-page-content");
 const stageGoalTitle = document.querySelector("#stage-goal-title");
 const stageGoalProgress = document.querySelector("#stage-goal-progress");
 const stageGoalCard = document.querySelector("#stage-goal-card");
@@ -233,6 +250,10 @@ let selectedFamilyId = null;
 let selectedAvatar = null;
 let currentGameState = null;
 let currentEvent = null;
+let activeLifeTab = "life";
+const lifeTabScroll = { life: 0, character: 0, inventory: 0, assets: 0, relations: 0, ledger: 0 };
+const sceneLabels = { courtyard: "家中庭院", village: "村路", market: "市集", study: "书斋", fields: "田畴" };
+const availableSceneArt = Object.freeze({}); // 待确认的场景素材加入这里；缺失时使用代码绘制的简洁占位。
 let childhoodTimer = null;
 let childhoodFragments = [];
 let childhoodFragmentIndex = 0;
@@ -676,6 +697,82 @@ function renderChildhoodSummary() {
   childhoodSummary.innerHTML = `<strong>${meta.icon} 最突出：${meta.label} ${currentGameState[strongest]} · ${stage.label}</strong><small>${keys ? `关键经历：${keys}。` : ""}${comments[strongest]}</small>`;
 }
 
+function renderStatusAbilities(changed = []) {
+  const stats = ["intellect", "farming", "commerce", "charm", "diligence"];
+  for (const stat of stats) {
+    const meta = progressionData.abilityMeta[stat];
+    if (!meta) continue;
+    let entry = statusAbilities.querySelector(`[data-ability="${stat}"]`);
+    if (!entry) {
+      entry = document.createElement("span");
+      entry.className = "status-ability";
+      entry.dataset.ability = stat;
+      entry.innerHTML = `<span class="status-ability-name"></span><span class="status-ability-track"><i></i></span><strong></strong>`;
+      statusAbilities.append(entry);
+    }
+    const value = Math.max(0, Math.min(100, Number(currentGameState[stat]) || 0));
+    entry.querySelector(".status-ability-name").textContent = meta.label;
+    entry.querySelector("i").style.width = `${value}%`;
+    entry.querySelector("strong").textContent = String(value);
+    entry.setAttribute("aria-label", `${meta.label} ${value}/100`);
+    if (changed.includes(stat)) {
+      entry.classList.remove("status-ability--changed");
+      void entry.offsetWidth;
+      entry.classList.add("status-ability--changed");
+      window.setTimeout(() => entry.classList.remove("status-ability--changed"), 1600);
+    }
+  }
+}
+
+function sceneForEvent(event) {
+  if (sceneLabels[event?.scene]) return event.scene;
+  const text = [event?.category, event?.title, ...(event?.tags ?? [])].join(" ");
+  if (/市集|交易|商|货|买卖|铺/.test(text)) return "market";
+  if (/求学|先生|书|考试|账|研究|信/.test(text)) return "study";
+  if (/务农|田|收成|农事|灌溉/.test(text)) return "fields";
+  if (/出行|远行|偶遇|村|旅|路/.test(text)) return "village";
+  return "courtyard";
+}
+
+function renderScene(event) {
+  const scene = sceneForEvent(event);
+  sceneStage.dataset.scene = scene;
+  sceneName.textContent = sceneLabels[scene];
+  const illustration = availableSceneArt[event?.illustrationId] ?? null;
+  const isImportant = eventDisplayMode(event) === "important";
+  sceneSpecialArt.hidden = !illustration || isImportant;
+  eventImportantArt.hidden = !illustration || !isImportant;
+  if (illustration) {
+    if (isImportant) eventImportantArt.src = illustration;
+    else sceneSpecialArt.src = illustration;
+    eventImportantArt.alt = `${event.title}插画`;
+  }
+  sceneCast.replaceChildren();
+  const actorId = event?.selectedActorId ?? event?.personProfileId ?? event?.schedulerMeta?.participantId;
+  const actor = actorId && actorId !== "protagonist"
+    ? currentGameState.householdMembers?.[actorId] ?? currentGameState.socialPeople?.[actorId] : null;
+  for (const person of [{ ...currentGameState, label: currentGameState.name }, ...(actor ? [{ ...actor, label: actor.name }] : [])]) {
+    const card = document.createElement("span"); card.className = "scene-person";
+    const portrait = document.createElement("span"); portrait.className = "scene-person-avatar";
+    avatarSystem.render(portrait, { gender: person.gender, avatarId: person.avatarId, age: person.age, fallbackText: person.label?.slice(0, 1) ?? "人" });
+    const label = document.createElement("small"); label.textContent = person.label;
+    card.append(portrait, label); sceneCast.append(card);
+  }
+  updateSceneNotice();
+}
+
+sceneSpecialArt.addEventListener("error", () => { sceneSpecialArt.hidden = true; });
+eventImportantArt.addEventListener("error", () => { eventImportantArt.hidden = true; });
+
+function updateSceneNotice() {
+  if (!currentGameState?.economy || eventScreen.hidden) return;
+  const marketCount = economyEngine.availableMarketOffers(currentGameState, economyConfig).length;
+  const completed = Object.values(currentGameState.constructionProjects ?? {}).find(project => project.status === "complete" && Date.now() - (project.completedAt ?? 0) < 10 * 60 * 1000);
+  sceneNotice.hidden = !marketCount && !completed;
+  sceneNotice.textContent = marketCount ? `市集开放 · ${marketCount}项` : completed ? "住宅施工完成" : "";
+  sceneNotice.onclick = marketCount ? () => showMarketDrawer() : completed ? () => showResidenceDetail() : null;
+}
+
 function renderEventStats() {
   Object.entries(eventStatFields).forEach(([stat, field]) => {
     if (field) field.textContent = stat === "money"
@@ -683,6 +780,11 @@ function renderEventStats() {
       : currentGameState[stat] ?? 0;
   });
   statusAge.textContent = `${currentGameState.age}岁`;
+  statusName.textContent = currentGameState.name;
+  statusRole.textContent = [currentGameState.careerId ? currentGameState.careerIdentity : null, currentGameState.examProgress?.rank].filter(Boolean).join(" · ") || currentGameState.identity;
+  statusReputation.textContent = `名望 ${currentGameState.reputation ?? 0}`;
+  avatarSystem.render(statusAvatar, { gender: currentGameState.gender, avatarId: currentGameState.avatarId, age: currentGameState.age, fallbackText: currentGameState.name?.slice(0, 1) ?? "人" });
+  renderStatusAbilities();
   statusFocus.textContent = focusLabels[currentGameState.annualFocus] ?? "尚未选择";
   statusIdentity.hidden = !currentGameState.careerId && !currentGameState.examProgress?.rank;
   statusIdentity.textContent = [currentGameState.careerId ? `职业：${currentGameState.careerIdentity}` : null,currentGameState.examProgress?.rank ? `功名：${currentGameState.examProgress.rank}` : null].filter(Boolean).join(" · ");
@@ -867,6 +969,7 @@ function renderEconomy() {
   const unexpired=currentGameState.economy.market.offers.filter(offer=>offer.expiresAt>marketNow);
   marketSummary.textContent = availableOffers.length ? `${availableOffers.length} 项机会`
     : currentGameState.economy.market.active&&unexpired.length&&unexpired.every(offer=>(offer.stock??1)<=0) ? '本次市集已售罄' : '暂无可购机会';
+  updateSceneNotice();
   yearNetSummary.textContent = formatWen(yearNet, true);
   yearNetSummary.className = yearNet < 0 ? "negative" : "positive";
   renderHousehold();
@@ -1188,6 +1291,7 @@ function showItemDetail(item) {
 }
 
 function showInventoryDialog() {
+  itemDialog.dataset.dirty = "false";
   const inventory = itemActions.inventory(currentGameState);
   itemDialogCategory.textContent = "随身与家用物品";
   itemDialogTitle.textContent = "行囊";
@@ -1217,6 +1321,7 @@ function showInventoryDialog() {
 }
 
 function openToolDrawer(category, title, trigger = null) {
+  itemDialog.dataset.dirty = "false";
   lastDrawerTrigger = trigger ?? document.activeElement;
   itemDialogCategory.textContent = category;
   itemDialogTitle.textContent = title;
@@ -1660,6 +1765,7 @@ function renderFeedback(feedback) {
   });
   recentChanges.hidden = recent.length === 0;
   recentChanges.textContent = recent.slice(0, 3).join("　");
+  renderStatusAbilities(Object.keys(feedback.statChanges).filter(stat => feedback.statChanges[stat] !== 0));
   if ((feedback.statChanges.money ?? 0) > 0) playSoundEffect(coinAudio);
   if ((feedback.statChanges.reputation ?? 0) >= 2) playSoundEffect(reputationAudio);
   if (feedback.important) playSoundEffect(importantAudio);
@@ -2047,18 +2153,14 @@ function optionIsDangerous(option) {
 }
 
 function optionHint(option) {
-  const liang = option.label.match(/(?:花|支出|投入|借出|（)?\s*(\d+)\s*两/);
-  const wen = option.label.match(/（([\d,]+)\s*文）/);
-  const cost = liang ? `明确成本：${liang[1]}两` : wen ? `明确成本：${wen[1]}文` : "";
   if (option.skillCheck) {
     const current = currentGameState[option.skillCheck.stat] ?? 0;
     const chance = isEstablishmentStage()
       ? window.FamilyLife.successChance(currentGameState, currentEvent, option)
       : Math.max(0.15, Math.min(0.95, option.skillCheck.baseChance + (current - option.skillCheck.suggested) * 0.025));
-    if (isEstablishmentStage()) return [cost, `把握：${chance >= 0.65 ? "高" : chance >= 0.45 ? "中" : "低"}`].filter(Boolean).join("｜");
+    if (isEstablishmentStage()) return `把握：${chance >= 0.65 ? "高" : chance >= 0.45 ? "中" : "低"}`;
     return `建议${statLabels[option.skillCheck.stat]}：${option.skillCheck.suggested}｜当前：${current}｜成功率：${Math.round(chance * 100)}%`;
   }
-  if (cost) return cost;
   if (optionIsDangerous(option)) return "这项选择带有明确风险";
   if (/亲自|调查|查看|询问|研究/.test(option.label)) return "可能获得相关信息或经历";
   if (optionIsQuiet(option)) return "暂不投入额外资源";
@@ -2211,6 +2313,7 @@ function renderEvent({ focus = true } = {}) {
   if(currentGameState.activeEvent?.id!==currentEvent.id)currentGameState.activeEventResolved=false;
   currentGameState.activeEvent=currentEvent;
   const displayMode = eventDisplayMode(currentEvent);
+  if (displayMode === "chapter" && activeLifeTab !== "life") switchLifeTab("life");
   statusFocus.parentElement.hidden = isEstablishmentStage();
   stageModal.classList.toggle("event-card--reward", currentEvent.id?.startsWith("annual-reward-"));
   const month = currentGameState.economy?.calendar.month ?? 1;
@@ -2218,6 +2321,7 @@ function renderEvent({ focus = true } = {}) {
   eventCategory.textContent = currentEvent.category;
   eventTitle.textContent = currentEvent.title;
   eventDescription.textContent = currentEvent.description;
+  renderScene(currentEvent);
   stageModal.querySelector(".event-person-profile")?.remove();
   if (currentEvent.personProfileId) {
     const person = currentGameState.socialPeople?.[currentEvent.personProfileId]
@@ -2314,7 +2418,12 @@ function renderEvent({ focus = true } = {}) {
       warning.textContent = "谨慎选择";
       button.append(warning);
     }
-    button.addEventListener("click", () => { if(option.openMarket)showMarketDrawer(()=>resolveEventOption({...option,specialAction:{type:"market-leave"}}));else resolveEventOption(option); }, { once: !option.openMarket });
+    button.addEventListener("click", () => {
+      if (option.openMarket) {
+        resolveEventOption({...option,specialAction:{type:"market-leave"}});
+        showMarketDrawer();
+      } else resolveEventOption(option);
+    }, { once: true });
     eventOptions.append(button);
   });
   if (currentEvent.rewardedAid === "emergency_money" && typeof platformService.showRewardedAd === "function") {
@@ -2770,6 +2879,7 @@ resumeSaveButton.addEventListener("click",async()=>{
     else if(currentGameState.age===21&&currentGameState.eventSchedule?.stageState==='year_end_ledger'&&!currentGameState.activeEvent){showEnding();}
     else{
       eventScreen.hidden=false;
+      switchLifeTab("life");
       currentEvent=currentGameState.activeEvent??null;
       if(currentEvent&&currentGameState.activeEventResolved)advanceStageAfterResult();
       else if(currentEvent)renderEvent();
@@ -2975,6 +3085,7 @@ enterGameButton.addEventListener("click", () => {
   if (!currentGameState.stageGoal) currentGameState.stageGoal = progressionEngine.selectLongGoal(storyData.goals, currentGameState, getGameContext());
   openingScreen.hidden = true;
   eventScreen.hidden = false;
+  switchLifeTab("life");
   document.title = `正式人生｜${GAME_NAME}`;
   setStageState("long_goal_intro");
   currentEvent = buildLongGoalIntro();
@@ -2992,17 +3103,66 @@ nextEventButton.addEventListener("click", () => {
   }
 });
 
-toolPanelButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    if (!currentGameState) return;
-    lastDrawerTrigger = button;
-    const panel = button.dataset.toolPanel;
-    if (panel === "character") showCharacterDrawer(button);
-    else if (panel === "inventory") showInventoryDialog();
-    else if (panel === "assets") showAssetsDrawer(button);
-    else if (panel === "relations") showRelationsDrawer(button);
-    else showLedgerDrawer(button);
+function primaryPageCard(title, lines, actionLabel, action) {
+  const card = document.createElement("article"); card.className = "life-page-card";
+  const heading = document.createElement("h3"); heading.textContent = title; card.append(heading);
+  for (const line of lines) { const text = document.createElement("p"); text.textContent = line; card.append(text); }
+  if (action) card.append(makeItemDialogButton(actionLabel, action, "secondary-button"));
+  return card;
+}
+
+function renderPrimaryToolPage(panel) {
+  if (panel === "life" || !currentGameState?.economy) return;
+  const titles = { character: ["人物", "◉"], inventory: ["行囊", "♧"], assets: ["家业", "⌂"], relations: ["关系", "♡"], ledger: ["账本", "▦"] };
+  lifePageTitle.textContent = titles[panel][0];lifePageIcon.textContent = titles[panel][1];lifePageContent.replaceChildren();
+  if (panel === "character") {
+    const portrait = document.createElement("span");portrait.className = "life-page-avatar";
+    avatarSystem.render(portrait,{gender:currentGameState.gender,avatarId:currentGameState.avatarId,age:currentGameState.age,fallbackText:currentGameState.name.slice(0,1)});
+    lifePageContent.append(portrait,primaryPageCard(currentGameState.name,[`${currentGameState.age}岁 · ${currentGameState.identity}`,`职业：${currentGameState.careerId?currentGameState.careerIdentity:'尚未任职'} · 功名：${currentGameState.examProgress?.rank??'未取得'}`,`近期：${currentGameState.experiences.at(-1)?.label??'仍在经历新的人生'}`],"查看人物详情",()=>showCharacterDrawer()));
+    const abilities=["intellect","farming","commerce","charm","diligence"].map(stat=>`${progressionData.abilityMeta[stat]?.icon??''} ${progressionData.abilityMeta[stat]?.label??stat} ${currentGameState[stat]??0}/100`);
+    lifePageContent.append(primaryPageCard("人物能力",abilities,"查看能力用途",()=>showCharacterDrawer()));
+  } else if (panel === "inventory") {
+    const items=itemActions.inventory(currentGameState);
+    lifePageContent.append(primaryPageCard(`行囊 · ${items.length}类`,items.length?items.slice(0,8).map(item=>`${item.name} ×${item.quantity} · ${item.description}`):["目前没有可操作的物品"],"打开行囊，使用或赠送",()=>showInventoryDialog()));
+  } else if (panel === "assets") {
+    const house=window.AssetEngine.houseInfo(currentGameState);
+    const construction=window.AssetEngine.activeProject(currentGameState);
+    lifePageContent.append(primaryPageCard(currentGameState.assets.home.name,[`自住住宅 Lv.${house.level} · 入住${house.occupants}/${house.capacity}人${house.crowded?' · 略显拥挤':''}`,construction?'正在施工，现实时间继续计时':`生活便利 ${formatWen(house.lifeRelief)}/月`],"管理住宅",()=>showResidenceDetail()));
+    const assets=Object.values(currentGameState.assets).filter(asset=>asset.type!=='house');
+    lifePageContent.append(primaryPageCard(`经营资产 · ${assets.length}项`,assets.slice(0,6).map(asset=>`${asset.name} · ${asset.status === "active" ? "经营中" : asset.status === "closed" ? "已停业" : asset.status === "repairing" ? "修缮中" : asset.status} · ${window.AssetEngine.preview(asset)}`),"查看全部家业与经营项目",()=>showAssetsDrawer()));
+    const offers=economyEngine.availableMarketOffers(currentGameState,economyConfig);
+    if(offers.length)lifePageContent.append(primaryPageCard(`市集开放 · ${offers.length}项`,offers.slice(0,3).map(offer=>`${offer.name} · ${formatWen(economyEngine.offerQuote(currentGameState,offer,economyConfig))}`),"去市集",()=>showMarketDrawer()));
+  } else if (panel === "relations") {
+    const people=socialEngine.knownPeople(currentGameState);
+    lifePageContent.append(primaryPageCard(`已认识 ${people.length} 人`,people.slice(0,6).map(({person,relation})=>`${person.name} · ${person.occupation??'旧识'} · ${relation.relationStage}`),"查看人物关系与家族树",()=>showRelationsDrawer()));
+  } else if (panel === "ledger") {
+    const forecast=economyEngine.calculateMonthlySettlement(currentGameState);
+    lifePageContent.append(primaryPageCard("本月预计",[`收入 ${formatWen(forecast.income)} · 支出 ${formatWen(forecast.expense)}`,`预计净结余 ${formatWen(forecast.net,true)} · 当前银钱 ${formatWen(currentGameState.moneyWen)}`],"查看明细与保存",()=>showLedgerDrawer()));
+    const recent=(currentGameState.economy.ledger??[]).slice(-5).reverse().map(entry=>`${entry.label??'月度收支'} · ${formatWen(entry.net??0,true)}`);
+    lifePageContent.append(primaryPageCard("最近账目",recent.length?recent:["账本尚无记录"],"查看完整账本",()=>showLedgerDrawer()));
+  }
+}
+
+function switchLifeTab(panel) {
+  if (!currentGameState || !lifeTabScroll.hasOwnProperty(panel)) return;
+  lifeTabScroll[activeLifeTab] = eventScreen.scrollTop;
+  activeLifeTab = panel;
+  lifeDashboard.hidden = panel !== "life";
+  lifePage.hidden = panel === "life";
+  toolPanelButtons.forEach(button => {
+    if (button.dataset.toolPanel === panel) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   });
+  if (panel !== "life") renderPrimaryToolPage(panel);
+  requestAnimationFrame(() => { eventScreen.scrollTop = lifeTabScroll[panel] ?? 0; });
+}
+
+toolPanelButtons.forEach(button => button.addEventListener("click", () => switchLifeTab(button.dataset.toolPanel)));
+
+settingsButton.addEventListener("click", () => {
+  if (!currentGameState) return;
+  openToolDrawer("游戏设置", "设置", settingsButton);
+  itemDialogContent.append(primaryPageCard("声音",[audioToggle.textContent],"切换播放状态",()=>{audioToggle.click();itemDialogContent.querySelector(".life-page-card p").textContent=audioToggle.textContent;}),primaryPageCard("版本与存档",["Alpha 0.1.0 · 本地存档"],"保存当前进度",async()=>{await platformService.saveGameState(currentGameState,"manual_save");showDrawerFeedback("进度已保存。",itemDialogContent,"success");}));
 });
 
 statusMoney.addEventListener("click", () => { if (currentGameState) showLedgerDrawer(statusMoney); });
@@ -3011,8 +3171,10 @@ stageGoalCard.addEventListener("click", () => { if (currentGameState) showGoalDe
 document.addEventListener("keydown", trapImportantFocus, true);
 
 itemDialog.addEventListener("close", () => {
+  itemDialog.dataset.dirty = "false";
   if (currentGameState && !eventScreen.hidden) {
     renderEventStats();
+    if (activeLifeTab !== "life") renderPrimaryToolPage(activeLifeTab);
     const importantUnresolved = eventResult.hidden && currentEvent && eventDisplayMode(currentEvent) === "important";
     if (eventResult.hidden && currentEvent) renderEvent({ focus: false });
     window.setTimeout(() => {
@@ -3023,12 +3185,39 @@ itemDialog.addEventListener("close", () => {
   lastDrawerTrigger = null;
 });
 
+function mayCloseToolDialog() {
+  return itemDialog.dataset.dirty !== "true" || window.confirm("输入尚未保存，确定关闭吗？");
+}
+itemDialog.addEventListener("input", event => {
+  if (event.target.matches("input, textarea, select")) itemDialog.dataset.dirty = "true";
+});
+itemDialog.addEventListener("click", event => {
+  if (event.target === itemDialog && mayCloseToolDialog()) itemDialog.close();
+});
+itemDialog.querySelector("form").addEventListener("submit", event => {
+  if (!mayCloseToolDialog()) event.preventDefault();
+});
+itemDialog.addEventListener("cancel", event => {
+  if (!mayCloseToolDialog()) event.preventDefault();
+});
+const drawerHandle = document.querySelector("#drawer-handle");
+let drawerStart = null;
+drawerHandle.addEventListener("pointerdown", event => { drawerStart = { x: event.clientX, y: event.clientY }; drawerHandle.setPointerCapture(event.pointerId); });
+drawerHandle.addEventListener("pointerup", event => {
+  if (!drawerStart) return;
+  const down = event.clientY - drawerStart.y;
+  const sideways = Math.abs(event.clientX - drawerStart.x);
+  drawerStart = null;
+  if (down > 72 && down > sideways * 1.3 && mayCloseToolDialog()) itemDialog.close();
+});
+
 continueLifeButton.addEventListener("click", () => {
   if (!currentGameState || currentGameState.age < 21) return;
   currentGameState = engine.migrateState(currentGameState);
   const goal = establishmentEngine.initializeStage(currentGameState);
   endingScreen.hidden = true;
   eventScreen.hidden = false;
+  switchLifeTab("life");
   setStageState("second_stage_intro");
   currentEvent = {
     id: "second-stage-goal-intro", category: "新的人生阶段", displayMode: "chapter",

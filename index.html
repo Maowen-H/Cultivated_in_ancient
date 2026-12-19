@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#243b34" />
+    <meta name="theme-color" content="#fff1d5" />
     <meta name="description" content="《我在古代当家：从一亩地开始》古风人生经营游戏网页原型" />
     <title>我在古代当家：从一亩地开始</title>
     <link rel="stylesheet" href="styles.css" />
@@ -324,17 +324,24 @@
         hidden
       >
         <header class="life-statusbar" aria-label="当前人生状态">
+          <div class="statusbar-hero">
+            <span class="statusbar-avatar" id="status-avatar" aria-hidden="true"></span>
+            <span class="statusbar-person"><strong id="status-name">人物姓名</strong><small id="status-role">尚未任职</small></span>
+            <button class="statusbar-setting" id="settings-button" type="button" aria-label="打开设置">⚙</button>
+          </div>
           <div class="statusbar-primary">
             <strong id="status-age">15岁</strong>
             <span id="phase-label">第一年 · 年初</span>
             <button class="statusbar-value" id="status-money" type="button">银钱 0 文</button>
-            <button class="statusbar-value" id="status-net" type="button">预计结余 0 文</button>
+            <span class="statusbar-reputation" id="status-reputation">名望 0</span>
           </div>
           <div class="statusbar-secondary">
             <span id="event-progress"></span>
             <span>年度重心：<strong id="status-focus">尚未选择</strong></span>
             <span id="status-identity" hidden></span>
+            <button class="statusbar-value" id="status-net" type="button">预计结余 0 文</button>
           </div>
+          <div class="statusbar-abilities" id="status-abilities" aria-label="人物能力"></div>
         </header>
 
         <div class="life-dashboard">
@@ -355,12 +362,20 @@
 
           <p class="settlement-toast" id="settlement-toast" aria-live="polite" hidden></p>
 
+          <section class="scene-stage" id="scene-stage" data-scene="courtyard" aria-label="当前场景">
+            <div class="scene-sky" aria-hidden="true"><i class="scene-sun"></i><i class="scene-hill scene-hill--back"></i><i class="scene-hill scene-hill--front"></i><i class="scene-building"></i><i class="scene-tree"></i></div>
+            <div class="scene-topline"><span id="scene-name">家中庭院</span><button id="scene-notice" class="scene-notice" type="button" hidden></button></div>
+            <div class="scene-cast" id="scene-cast" aria-label="场景人物"></div>
+            <img class="scene-special-art" id="scene-special-art" alt="" hidden />
+          </section>
+
           <section class="current-event-region" id="current-event-region" aria-label="当前事件">
             <div class="stage-modal-backdrop" id="stage-modal-backdrop" hidden></div>
             <article class="event-card event-card--inline" id="stage-modal" role="region" aria-labelledby="event-title" aria-live="polite">
               <span class="event-category" id="event-category"></span>
               <h2 id="event-title" tabindex="-1"></h2>
               <p class="event-description" id="event-description"></p>
+              <img class="event-important-art" id="event-important-art" alt="" hidden />
 
               <div class="event-options" id="event-options" aria-label="事件选项"></div>
 
@@ -397,12 +412,18 @@
           </div>
         </div>
 
+        <section class="life-page" id="life-page" aria-labelledby="life-page-title" hidden>
+          <header class="life-page-heading"><span id="life-page-icon" aria-hidden="true"></span><h2 id="life-page-title"></h2></header>
+          <div id="life-page-content"></div>
+        </section>
+
         <nav class="life-tool-nav" aria-label="查看游戏信息">
-          <button type="button" data-tool-panel="character">人物</button>
-          <button type="button" data-tool-panel="inventory">行囊</button>
-          <button type="button" data-tool-panel="assets">家业</button>
-          <button type="button" data-tool-panel="relations">关系</button>
-          <button type="button" data-tool-panel="ledger">账本</button>
+          <button type="button" data-tool-panel="life" aria-current="page"><span aria-hidden="true">▤</span>人生</button>
+          <button type="button" data-tool-panel="character"><span aria-hidden="true">◉</span>人物</button>
+          <button type="button" data-tool-panel="inventory"><span aria-hidden="true">♧</span>行囊</button>
+          <button type="button" data-tool-panel="assets"><span aria-hidden="true">⌂</span>家业</button>
+          <button type="button" data-tool-panel="relations"><span aria-hidden="true">♡</span>关系</button>
+          <button type="button" data-tool-panel="ledger"><span aria-hidden="true">▦</span>账本</button>
         </nav>
 
         <div class="render-targets" hidden aria-hidden="true">
@@ -479,6 +500,7 @@
 
     <dialog class="item-dialog tool-drawer" id="item-dialog" aria-labelledby="item-dialog-title">
       <form method="dialog" class="item-dialog-card tool-drawer-card">
+        <div class="drawer-handle" id="drawer-handle" aria-hidden="true"></div>
         <div class="item-dialog-heading">
           <div>
             <span id="item-dialog-category"></span>
