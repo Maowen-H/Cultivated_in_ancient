@@ -1110,6 +1110,23 @@ h1 {
 .drawer-section:last-child { border-bottom: 0; }
 .drawer-section h3 { margin: 0 0 8px; color: #29493e; font-size: 0.98rem; }
 .drawer-section p { margin: 4px 0; color: #596a62; font-size: 0.9rem; line-height: 1.6; }
+.drawer-section .drawer-feedback,
+.drawer-feedback {
+  margin: 0.65rem 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid rgba(157, 48, 37, 0.5);
+  border-radius: 0.65rem;
+  color: #9d3025;
+  background: #fff0e9;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.drawer-section .drawer-feedback--success,
+.drawer-feedback--success {
+  border-color: rgba(44, 112, 81, 0.35);
+  color: #265c43;
+  background: #eef8ed;
+}
 .drawer-lead { padding: 10px 12px; background: rgba(125, 72, 42, 0.08); color: #594a39; line-height: 1.6; }
 
 .item-dialog-heading span,
@@ -1517,6 +1534,23 @@ h1 {
   margin-bottom: 10px;
 }
 
+.ending-avatar-frame {
+  width: 76px;
+  height: 76px;
+  margin: 10px auto 14px;
+  overflow: hidden;
+  border: 3px solid rgba(41, 73, 62, 0.58);
+  border-radius: 50%;
+  background: #efe6c9;
+  box-shadow: 0 4px 12px rgba(74, 60, 36, 0.14);
+}
+
+.ending-avatar-frame .avatar-sprite,
+.ending-avatar-frame .avatar-placeholder {
+  width: 100%;
+  height: 100%;
+}
+
 .ending-card {
   padding: 24px 22px;
   border: 1px solid rgba(56, 78, 66, 0.3);
@@ -1586,7 +1620,104 @@ h1 {
 
 .ending-restart {
   display: block;
+  margin: 12px auto 0;
+}
+
+.ending-continue {
+  display: block;
   margin: 24px auto 0;
+}
+.family-tree-row, .family-tree-children {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+  padding: 12px 0;
+}
+.family-tree-children {
+  position: relative;
+  border-top: 2px solid rgba(41, 73, 62, .65);
+  margin: 24px 10px 0;
+  padding-top: 20px;
+}
+.family-tree { max-width: 100%; overflow: hidden; }
+.family-tree-row { position: relative; gap: 26px; }
+.family-tree--couple .family-tree-row::before { content: ""; position: absolute; top: 43px; left: 25%; right: 25%; height: 2px; background: rgba(41, 73, 62, .65); }
+.family-tree--has-children .family-tree-row::after { content: ""; position: absolute; left: 50%; top: 86px; height: 20px; border-left: 2px solid rgba(41, 73, 62, .65); }
+.family-tree--couple.family-tree--has-solo:not(.family-tree--has-shared) .family-tree-row::after { left: 25%; }
+.family-tree-branches { display: flex; justify-content: center; gap: 10px; max-width: 100%; }
+.family-tree-branches .family-tree-children { flex: 1 1 0; min-width: 0; }
+.family-tree-children--solo::before { left: 25%; }
+.family-tree--has-shared.family-tree--has-solo .family-tree-children--solo { border-left: 2px solid rgba(41, 73, 62, .65); }
+.family-tree-children::before { content: ""; position: absolute; left: 50%; top: -24px; height: 24px; border-left: 2px solid rgba(41, 73, 62, .65); }
+.family-tree-children .family-tree-node { position: relative; }
+.family-tree-children .family-tree-node::before { content: ""; position: absolute; left: 50%; top: -21px; height: 21px; border-left: 2px solid rgba(41, 73, 62, .65); }
+.family-tree-node {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 102px;
+  max-width: 150px;
+  padding: 8px;
+  border: 1px solid rgba(41, 73, 62, .35);
+  border-radius: 12px;
+  background: #f6efdb;
+  color: #29493e;
+  cursor: pointer;
+}
+.family-tree-avatar {
+  display: block;
+  width: 54px;
+  height: 54px;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.event-option small.risk-high { color: #2e7664; }
+.event-option small.risk-medium { color: #9a6b23; }
+.event-option small.risk-low { color: #a75e52; }
+.event-person-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 9px;
+  border: 1px solid rgba(41, 73, 62, .25);
+  border-radius: 12px;
+  background: #f6efdb;
+  white-space: pre-line;
+  font-size: .84rem;
+  line-height: 1.45;
+}
+.event-person-avatar {
+  display: block;
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.economy-entry:has(.household-avatar) {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.household-avatar {
+  width: 46px;
+  height: 46px;
+  overflow: hidden;
+  border: 2px solid rgba(41, 73, 62, 0.45);
+  border-radius: 50%;
+  background: #efe6c9;
+}
+
+.household-avatar .avatar-sprite,
+.household-avatar .avatar-placeholder {
+  width: 100%;
+  height: 100%;
 }
 
 .coming-soon {

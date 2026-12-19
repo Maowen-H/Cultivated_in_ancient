@@ -26,25 +26,50 @@
     return "elder";
   }
 
-  function poolForGender(gender) {
-    return AVATAR_MANIFEST[gender] ?? [];
+  function getAvatarPoolByGender(gender) {
+    if (gender === "male") return AVATAR_MANIFEST.male;
+    if (gender === "female") return AVATAR_MANIFEST.female;
+    return [];
   }
 
+  const poolForGender = getAvatarPoolByGender;
+
   function findAvatar(gender, avatarId) {
-    return poolForGender(gender).find((avatar) => avatar.id === avatarId) ?? poolForGender(gender)[0];
+    return getAvatarPoolByGender(gender).find((avatar) => avatar.id === avatarId) ?? null;
+  }
+
+  function avatarBelongsToGender(gender, avatarId) {
+    return Boolean(findAvatar(gender, avatarId));
   }
 
   function randomAvatar(gender, currentId = null, random = Math.random) {
-    const pool = poolForGender(gender);
+    const pool = getAvatarPoolByGender(gender);
+    if (!pool.length) return null;
     const choices = pool.filter((avatar) => avatar.id !== currentId);
     const available = choices.length ? choices : pool;
-    return available[Math.floor(random() * available.length)];
+    const index = Math.min(available.length - 1, Math.max(0, Math.floor(random() * available.length)));
+    return available[index];
+  }
+
+  function repairAvatarState(state, random = Math.random) {
+    if (!state || typeof state !== "object") return null;
+    const savedId = state.avatarId ?? state.avatar?.id ?? null;
+    const avatar = findAvatar(state.gender, savedId) ?? randomAvatar(state.gender, null, random);
+    if (!avatar) {
+      state.avatarId = null;
+      state.avatar = null;
+      return null;
+    }
+    state.avatarId = avatar.id;
+    state.avatar = { ...avatar, path: avatar.src };
+    return state.avatar;
   }
 
   function frameFor(gender, avatarId, age) {
     const stage = stageForAge(age);
     if (stage === "infant") return { ...AVATAR_MANIFEST.infant, stage, backgroundSize: "cover", backgroundPosition: "center" };
-    const avatar = findAvatar(gender, avatarId);
+    const avatar = findAvatar(gender, avatarId) ?? getAvatarPoolByGender(gender)[0];
+    if (!avatar) return { ...AVATAR_MANIFEST.infant, stage, backgroundSize: "cover", backgroundPosition: "center" };
     return { ...avatar, stage, backgroundSize: "200% 200%", backgroundPosition: positions[stage] };
   }
 
@@ -69,5 +94,15 @@
   }
 
   window.AVATAR_MANIFEST = AVATAR_MANIFEST;
-  window.AvatarSystem = { stageForAge, poolForGender, findAvatar, randomAvatar, frameFor, render };
+  window.AvatarSystem = {
+    stageForAge,
+    getAvatarPoolByGender,
+    poolForGender,
+    findAvatar,
+    avatarBelongsToGender,
+    randomAvatar,
+    repairAvatarState,
+    frameFor,
+    render,
+  };
 })();

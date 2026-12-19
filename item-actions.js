@@ -16,6 +16,7 @@
     "old-book-clue": { name: "旧书夹页线索", category: "special", purchasePrice: 0, baseSellPrice: 800, usable: true, giftable: true, sellable: true, consumable: false, unique: true, maxQuantity: 1, preferredByTags: ["爱书", "谨慎"], description: "一张写有人名和旧账的纸片。", unlockedEvents: ["old-book-clue"] },
     "route-notes": { name: "商路调查札记", category: "book", purchasePrice: 0, baseSellPrice: 1200, usable: true, giftable: true, sellable: true, consumable: false, unique: true, maxQuantity: 1, preferredByTags: ["经商", "谨慎"], description: "记录货价、渡口和沿途风险的札记。" },
     "route-contract": { name: "长期商路契约", category: "special", purchasePrice: 0, baseSellPrice: 0, usable: false, giftable: false, sellable: false, consumable: false, unique: true, maxQuantity: 1, description: "你与旧识共同承担商路风险的凭据。" },
+    "route-trade-sample": { name: "远行货样", category: "special", purchasePrice: 0, baseSellPrice: 500, usable: false, giftable: true, sellable: true, consumable: false, unique: true, maxQuantity: 1, preferredByTags: ["经商", "喜欢冒险"], description: "商路交易时留下的一件异乡货样。" },
     "partnership-deed": { name: "与沈砚的合伙契", category: "special", purchasePrice: 0, baseSellPrice: 0, usable: false, giftable: false, sellable: false, consumable: false, unique: true, maxQuantity: 1, description: "一份尚待未来兑现的共同约定。" },
     "shen-promise": { name: "沈砚的回信与承诺", category: "special", purchasePrice: 0, baseSellPrice: 0, usable: true, giftable: false, sellable: false, consumable: false, unique: true, maxQuantity: 1, description: "信中写着他对未来的打算。" },
     "unclaimed-property": { name: "待认领失物", category: "special", purchasePrice: 0, baseSellPrice: 1800, usable: false, giftable: false, sellable: true, consumable: false, unique: true, maxQuantity: 1, description: "尚未找到失主，贸然出售可能留下麻烦。", closesEventsOnSale: ["lost-property-return"] },
@@ -68,7 +69,8 @@
   }
 
   function useItem(state, itemId) {
-    const item = definitionFor(itemId);
+    const item = definitionFor(state.items[itemId]??itemId);
+    if(item.virtualResource!=="grain"&&!(state.items[itemId]?.quantity>0))return {ok:false,message:"行囊中没有这件物品。"};
     if (item.requiredFlags?.some((flag) => !state.flags[flag])) return { ok: false, message: "目前还不能使用这件物品。" };
     if (item.category === "medicine") {
       const member = state.householdMembers?.protagonist;
@@ -77,7 +79,12 @@
       const diseaseName = member.disease.name;
       if (member.disease.remainingMonths <= 0) { member.disease = null; member.status = "康健"; }
       changeQuantity(state, item, -1);
+      window.FamilyLife?.noteTendency(state, "stability");
       return { ok: true, message: member.disease ? `${diseaseName}的病程缩短了一个月。` : `${diseaseName}已经痊愈。`, important: true };
+    }
+    if(item.category==='food'&&!item.virtualResource){
+      changeQuantity(state,item,-1);state.economy.nextMonthExpenseRelief=(state.economy.nextMonthExpenseRelief??0)+(item.householdRelief??0);
+      return {ok:true,message:`家人分享了${item.name}，下月伙食开销可少用${window.MoneyUtils.formatWen(item.householdRelief??0)}。`};
     }
     if (item.category === "food") {
       if (state.grain < 2) return { ok: false, message: "至少需要两份储粮才能安排家庭使用。" };
@@ -89,6 +96,7 @@
       if (state.flags[`read:${item.id}`]) return { ok: false, message: "这件物品的主要内容你已经读过了，可以收藏、赠送或出售。" };
       state.flags[`read:${item.id}`] = true;
       state.intellect = Math.min(100, state.intellect + 1);
+      window.FamilyLife?.noteTendency(state, "study");
       state.experiences.push({ id: `read-${item.id}`, label: `读过${item.name}`, importance: 2, year: state.demoYear, age: state.age });
       return { ok: true, message: `你仔细读完${item.name}，记下了几处真正有用的内容。才学小幅提升。` };
     }
@@ -97,20 +105,20 @@
       changeQuantity(state, item, -1);
       state.flags["seeded-next-harvest"] = true;
       if (item.id === "special-crop-seeds") state.flags["special-crop-planted"] = true;
+      window.FamilyLife?.noteTendency(state, "farming");
       return { ok: true, message: `你把${item.name}投入田地，下一次田地产出将获得加成。`, important: item.unique };
     }
     if (item.category === "tool") {
       if (state.land <= 0) return { ok: false, message: "家中没有田地，农具暂时无处投入。" };
       if (state.flags["farm-tools-equipped"]) return { ok: false, message: "家中已经有一套农具投入使用。" };
       state.flags["farm-tools-equipped"] = true;
+      window.FamilyLife?.noteTendency(state, "farming");
       return { ok: true, message: "农具已经投入田间，今后的田地产出会小幅提高。" };
     }
     if (item.category === "special" && item.usable) {
-      const flag = `studied:${item.id}`;
-      if (state.flags[flag]) return { ok: false, message: "你已经研究过这件物品，目前没有新的发现。" };
-      state.flags[flag] = true;
-      state.intellect = Math.min(100, state.intellect + 1);
-      return { ok: true, message: `你重新查验${item.name}，从中记下一条可能在未来有用的线索。`, important: true };
+      const result = window.ResearchEngine.study(state, item);
+      if (result.ok) state.intellect = Math.min(100, state.intellect + 1);
+      return result;
     }
     return { ok: false, message: "这件物品不能直接使用。" };
   }
@@ -135,9 +143,10 @@
   }
 
   function sellItem(state, itemId, quantity = 1) {
-    const item = definitionFor(itemId);
+    const item = definitionFor(state.items[itemId]??itemId);
     const ownedQuantity = item.virtualResource === "grain" ? state.grain : (state.items[itemId]?.quantity ?? 0);
-    const amount = Math.max(1, Math.min(quantity, ownedQuantity));
+    if(!Number.isSafeInteger(quantity)||quantity<1||quantity>ownedQuantity)return {ok:false,message:"出售数量不合法或库存不足。"};
+    const amount = quantity;
     if (!item.sellable || amount <= 0) return { ok: false, message: "这件物品不能出售。" };
     const unitPrice = calculateSellPrice(state, item);
     changeQuantity(state, item, -amount);
@@ -150,17 +159,25 @@
       income: unitPrice * amount, expense: 0, net: unitPrice * amount,
     });
     (item.closesEventsOnSale ?? []).forEach((line) => { state.flags[`closed-item-line:${line}`] = true; });
+    if (item.category === "special" && !state.items[item.id] && state.researchProgress?.[item.id]) {
+      state.researchProgress[item.id].resolved = true;
+      state.researchProgress[item.id].closedReason = "物品已出售";
+      state.eventSchedule.stageQueue = state.eventSchedule.stageQueue.filter((event) => event.id !== `research-followup-${item.id}`);
+    }
     window.SocialEngine?.addTagProgress(state, "买卖精明", 1);
-    return { ok: true, message: `售出 ${item.name} ×${amount}，得到 ${(unitPrice * amount).toLocaleString("zh-CN")} 文。`, unitPrice, total: unitPrice * amount, closedLines: item.closesEventsOnSale ?? [] };
+    return { ok: true, message: `售出 ${item.name} ×${amount}，得到 ${window.MoneyUtils.formatWen(unitPrice * amount)}。`, unitPrice, total: unitPrice * amount, closedLines: item.closesEventsOnSale ?? [] };
   }
 
   function giftItem(state, itemId, personId) {
-    const item = definitionFor(itemId);
+    const item = definitionFor(state.items[itemId]??itemId);
     const ownedQuantity = item.virtualResource === "grain" ? state.grain : (state.items[itemId]?.quantity ?? 0);
     if (!item.giftable || ownedQuantity < 1) return { ok: false, message: "这件物品不能赠送。" };
-    const result = window.SocialEngine.giveGift(state, personId, item);
+    const result = state.householdMembers?.[personId]?.role === "child"
+      ? window.FamilyLife.giftChild(state, personId, item)
+      : window.SocialEngine.giveGift(state, personId, item);
     if (!result.ok) return result;
     changeQuantity(state, item, -1);
+    if (state.householdMembers?.[personId]?.role !== "child") window.FamilyLife?.noteTendency(state, "social");
     return result;
   }
 

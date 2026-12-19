@@ -64,7 +64,7 @@ window.ADDITIONAL_MAINLINE_EVENTS = [
     category: "商路与旧识", title: "账目上的缺口",
     description: "货款结算时，账目出现一处缺口。它可能是无心错漏，也可能有人故意把损失推给你。",
     conditions: { chainProgress: { "trade-and-acquaintance": 2 } }, once: true, options: [
-      { id: "audit-ledger", label: "逐笔核对账目", result: "你找出错漏出处，也让合伙人不敢再含糊。", effects: { stats: { intellect: 2, commerce: 2 }, addFlags: ["audited-route-ledger"], relations: [{ characterId: "gu-bochuan", delta: 1, addSharedEvents: ["trade-acquaintance-03"] }], chainProgress: { "trade-and-acquaintance": 3 } } },
+      { id: "audit-ledger", label: "逐笔核对账目", result: "你核对货票，发现同一笔脚钱被重复记在你的分账上。顾伯川同意更正账目，此事没有另添一笔损失。", effects: { stats: { intellect: 2, commerce: 2 }, addFlags: ["audited-route-ledger"], relations: [{ characterId: "gu-bochuan", delta: 1, addSharedEvents: ["trade-acquaintance-03"] }], chainProgress: { "trade-and-acquaintance": 3 } } },
       { id: "accept-small-loss", label: "承担小部分损失，保住合作", result: "你花钱保住商路关系，但这份退让会被人记住。", effects: { stats: { money: -4, connections: 2 }, addFlags: ["accepted-route-loss"], relations: [{ characterId: "gu-bochuan", delta: 1, addSharedEvents: ["trade-acquaintance-03"] }], chainProgress: { "trade-and-acquaintance": 3 } } },
       { id: "public-dispute", label: "公开追究责任", result: "你追回部分货款，也与其中一名商人彻底交恶。", effects: { stats: { money: 6, reputation: -1 }, addFlags: ["route-feud"], relations: [{ characterId: "gu-bochuan", delta: -2, addSharedEvents: ["trade-acquaintance-03"] }], chainProgress: { "trade-and-acquaintance": 3 } } },
     ],
@@ -74,7 +74,7 @@ window.ADDITIONAL_MAINLINE_EVENTS = [
     category: "主线回响", title: "是否长久合伙",
     description: "这条商路已经走过数次。顾伯川提出立一份长期契约，也允许你就此退出。",
     conditions: { chainProgress: { "trade-and-acquaintance": 3 } }, once: true, options: [
-      { id: "sign-route-contract", label: "签下长期合伙契", result: "你得到稳定货源，也正式承担商路的共同风险。", effects: { stats: { money: -6, commerce: 3, reputation: 2 }, addItems: [{ id: "route-contract", label: "长期商路契约", important: true }], relations: [{ characterId: "gu-bochuan", delta: 2, addAgreements: ["长期商路合伙"], addSharedEvents: ["trade-acquaintance-finale"] }], chainProgress: { "trade-and-acquaintance": 4 } } },
+      { id: "sign-route-contract", label: "出6两签约；途中可能另需脚钱", conditions: { minStats: { money: 6 } }, result: "你与顾伯川签下长期商路契约，先投入6两；途中是否追加脚钱仍由你决定。", effects: { stats: { money: -6, commerce: 3, reputation: 2 }, addItems: [{ id: "route-contract", label: "长期商路契约", important: true }], relations: [{ characterId: "gu-bochuan", delta: 2, addAgreements: ["长期商路合伙"], addSharedEvents: ["trade-acquaintance-finale"] }], chainProgress: { "trade-and-acquaintance": 4 } }, specialAction: { type: "long-project-start-route", partnerId: "gu-bochuan", alreadyPaidWen: 6000 } },
       { id: "independent-route", label: "保留往来，但独立经营", result: "你不再依附旧识，却仍保留可以互通消息的关系。", effects: { stats: { commerce: 2, diligence: 2 }, addFlags: ["independent-trader"], relations: [{ characterId: "gu-bochuan", delta: 1, addAgreements: ["互通商路消息"], addSharedEvents: ["trade-acquaintance-finale"] }], chainProgress: { "trade-and-acquaintance": 4 } } },
       { id: "leave-route", label: "结清账目，退出商路", result: "你收回本钱，把这段经历留作以后判断风险的尺度。", effects: { stats: { money: 8, intellect: 1 }, relations: [{ characterId: "gu-bochuan", delta: 0, addSharedEvents: ["trade-acquaintance-finale"] }], chainProgress: { "trade-and-acquaintance": 4 } } },
     ],

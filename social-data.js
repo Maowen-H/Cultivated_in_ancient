@@ -10,6 +10,11 @@ window.SOCIAL_DATA = {
     phaseEventChanceCap: 0.58,
     focusChanceModifiers: { farming: 0.02, learning: 0.04, trade: 0.04, community: 0.12, rest: 0.03 },
     knownPersonChanceBonus: 0.015,
+    adultAge: 18,
+    heartThresholds: [1, 3, 5, 7, 9],
+    relationGains: { ordinary: 1, important: 2, preferredGift: 1, ordinaryGift: 0, repeatedGift: 0, childCare: 2, childLearning: 1 },
+    romanceThreshold: 2,
+    romanceCooldownMonths: 18,
     branchFlagChanceBonus: {
       "teacher-noticed": 0.05,
       "neighbor-favor-earned": 0.05,
@@ -74,6 +79,8 @@ window.SOCIAL_DATA = {
     { id: "social-help-request", title: "有人求助", baseWeight: 17, maxBeats: 2, cooldownMonths: 12, demoMaxOccurrences: 2, phases: ["midyear_events", "year_end_events"] },
     { id: "social-scam", title: "可疑的好买卖", baseWeight: 8, maxBeats: 2, cooldownMonths: 24, demoMaxOccurrences: 2, phases: ["midyear_events"] },
     { id: "social-theft", title: "被割断的钱袋", baseWeight: 5, maxBeats: 2, cooldownMonths: 99, demoMaxOccurrences: 1, phases: ["midyear_events"] },
-    { id: "social-proposal", title: "一桩未定的心意", baseWeight: 7, maxBeats: 2, cooldownMonths: 99, demoMaxOccurrences: 1, phases: ["year_end_events"] },
+    { id: "social-romance-moment", title: "一次特别的同行", baseWeight: 8, maxBeats: 1, cooldownMonths: 18, demoMaxOccurrences: 2, phases: ["midyear_events", "year_end_events"] },
+    { id: "social-matchmaker", title: "媒人带来的消息", baseWeight: 5, maxBeats: 1, cooldownMonths: 24, demoMaxOccurrences: 2, phases: ["year_start_events", "year_end_events"] },
+    { id: "social-proposal", title: "一桩未定的心意", baseWeight: 7, maxBeats: 1, cooldownMonths: 18, demoMaxOccurrences: 3, phases: ["year_end_events"] },
   ],
 };

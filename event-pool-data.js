@@ -94,7 +94,7 @@
       choices: [
         { id: "small-share", label: "小额参与（4 两）", conditions: { minStats: { money: 4 } }, result: "你只拿出承担得起的本钱，留下继续观察的余地。", effects: { stats: { money: -4 }, addFlags: ["small-partnership"] }, delayedConsequences: [{ afterMonths: 6, text: "短期合伙结清账目，小份本钱带回了利润。", effects: { stats: { money: 6, commerce: 1 } } }] },
         { id: "large-share", label: "投入大部分本钱（10 两）", conditions: { minStats: { money: 12, commerce: 25 } }, result: "你押下重注，也把自己的名字写进了合伙账册。", effects: { stats: { money: -10 }, addFlags: ["large-partnership"] }, delayedConsequences: [{ afterMonths: 6, text: "合伙买卖到了结账的时候。", effects: { stats: { money: 15, commerce: 2 } } }] },
-        { id: "investigate-first", label: "先调查行情", result: "你没有立刻掏钱，而是查问货价和商路。", effects: { stats: { intellect: 1, commerce: 1 }, addFlags: ["investigated-partnership"] } },
+        { id: "investigate-first", label: "先调查行情", result: "你向渡口和铺户核对了货价，决定看清行情后再答复。", effects: { stats: { intellect: 1, commerce: 1 }, addFlags: ["investigated-partnership"] }, specialAction: { type: "general-investigate-partnership" } },
         { id: "decline-partnership", label: "拒绝合作", result: "你避开了风险，也放过了可能的利润。", effects: {} },
       ],
     }),
@@ -126,9 +126,9 @@
       ],
       choices: [
         { id: "pay-study", label: "支付 4 两参加", conditions: { minStats: { money: 4 } }, result: "你花去一笔钱，也把难得的讲授真正听进心里。", effects: { stats: { money: -4, intellect: 3 }, addExperiences: [{ id: "temporary-study", label: "临时求学", importance: 3 }] } },
-        { id: "friend-introduction", label: "请沈砚代为引荐", conditions: { relations: { "shen-yan": { min: 2 } } }, result: "沈砚替你说了几句话，你省下费用，也欠下新的情分。", effects: { stats: { intellect: 2 }, relations: [{ characterId: "shen-yan", delta: 1, addSharedEvents: ["general-study-opportunity"] }] } },
+        { id: "friend-introduction", label: "请沈砚代为引荐", conditions: { relations: { "shen-yan": { min: 2 } } }, result: "沈砚带你见了县学先生，你得以旁听这次讲学；这份引荐并不等于取得考试资格。", effects: { stats: { intellect: 2 }, relations: [{ characterId: "shen-yan", delta: 1, addSharedEvents: ["general-study-opportunity"] }] } },
         { id: "drop-other-work", label: "放下手头事务参加", focusOnly: ["learning"], result: "你错过一点眼前收入，却完整跟完了这次讲学。", effects: { stats: { money: -1, intellect: 3, diligence: 1 } } },
-        { id: "skip-study", label: "暂时不去", result: "你把机会让给旁人，继续处理眼前生活。", effects: { stats: { money: 1 } } },
+        { id: "skip-study", label: "暂时不去", result: "你把名额让给旁人，留在家中处理原有事务；这次讲席已经结束。", effects: {} },
       ],
     }),
     event({

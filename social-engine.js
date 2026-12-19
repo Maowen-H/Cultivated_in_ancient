@@ -2,6 +2,7 @@
   const data = window.SOCIAL_DATA;
   const clampRelation = (value) => Math.max(-10, Math.min(10, value));
   const nowMonth = (state) => state.economy?.calendar.monthsElapsed ?? 0;
+  const currentPersonAge = (state,person) => Number.isFinite(person?.birthMonth) ? Math.max(0,Math.floor((nowMonth(state)-person.birthMonth)/12)) : (person?.age??0);
   const syncMoney = (state) => window.EconomyEngine?.syncMoney(state);
 
   function recordMoney(state, label, amount, type = "social") {
@@ -45,10 +46,37 @@
     Object.values(state.relationships).forEach((relation) => {
       if (relation.internalRelationValue > 0 || relation.sharedEvents.length) markKnown(state, relation.characterId);
     });
+    migrateProfiles(state);
   }
 
   function getPerson(state, personId) {
     return state.socialPeople?.[personId] ?? window.CHARACTER_DATA[personId] ?? null;
+  }
+
+  function ensureProfile(person) {
+    if (!person) return null;
+    person.traits ??= [...(person.tags ?? ["务实"])].slice(0, 2);
+    person.revealedTraits ??= [];
+    person.abilities ??= /先生|同窗|书/.test(person.occupation ?? "") ? { intellect: 26, diligence: 20 }
+      : /商|账|伙计/.test(person.occupation ?? "") ? { commerce: 26, diligence: 20 }
+        : /农|田|木匠/.test(person.occupation ?? "") ? { farming: 24, diligence: 24 }
+          : { charm: 22, diligence: 20 };
+    person.gender = person.gender === "男" ? "male" : person.gender === "女" ? "female" : person.gender;
+    if (["male", "female"].includes(person.gender) && !window.AvatarSystem.avatarBelongsToGender(person.gender, person.avatarId)) {
+      person.avatarId = window.AvatarSystem.randomAvatar(person.gender)?.id ?? null;
+    }
+    return person;
+  }
+
+  function migrateProfiles(state) {
+    Object.values(state.socialPeople ?? {}).forEach(ensureProfile);
+    Object.entries(state.relationships ?? {}).forEach(([id, relation]) => {
+      if(id===state.spouseId){relation.stageOverride="伴侣";relation.relationStage="伴侣";relation.status="伴侣";}
+      else if(id===state.familyState?.engagementPersonId){relation.stageOverride="订亲";relation.relationStage="订亲";relation.status="订亲";}
+      relation.romanceInterest ??= ["有意之人", "订亲", "伴侣"].includes(relation.relationStage) ? data.config.romanceThreshold : 0;
+      relation.romanceStatus ??= ["有意之人", "订亲", "伴侣"].includes(relation.relationStage) ? "mutual" : "unspoken";
+      relation.romanceClosedUntil ??= 0;
+    });
   }
 
   function findPersonIdByName(state, name) {
@@ -122,7 +150,10 @@
     const template = data.peoplePool.find((person) => person.id === templateId);
     if (!template) return null;
     if (!state.relationships[template.id] && !canIntroduce(state)) return null;
-    state.socialPeople[template.id] = { ...template, role: template.occupation };
+    state.socialPeople[template.id] = ensureProfile({ ...template, ...(state.socialPeople[template.id] ?? {}), role: template.occupation,
+      age: state.socialPeople[template.id]?.age ?? template.age + Math.max(0, (state.age ?? 15) - 15) });
+    state.socialPeople[template.id].knownSinceMonth = state.socialPeople[template.id].knownSinceMonth ?? nowMonth(state);
+    state.socialPeople[template.id].birthMonth = state.socialPeople[template.id].birthMonth ?? nowMonth(state) - (state.socialPeople[template.id].age ?? state.age) * 12;
     if (!state.relationships[template.id]) {
       state.relationships[template.id] = {
         characterId: template.id, value: initialValue, internalRelationValue: initialValue,
@@ -142,7 +173,7 @@
     if (existingId) return existingId;
     if (!canIntroduce(state)) return knownPeople(state)[0]?.person.id ?? null;
     const id = `contact-${name.replace(/[^\p{L}\p{N}]/gu, "")}`;
-    state.socialPeople[id] = { id, name, gender: "未详", age: state.age + 5, occupation: "乡邻", tags: ["务实", "重情"], description: "在生活往来中逐渐熟悉的乡邻。", role: "乡邻" };
+    state.socialPeople[id] = ensureProfile({ id, name, gender: "未详", age: state.age + 5, occupation: "乡邻", tags: ["务实", "重情"], description: "在生活往来中逐渐熟悉的乡邻。", role: "乡邻" });
     state.relationships[id] = {
       characterId: id, value: 1, internalRelationValue: 1, status: "相识", relationStage: "相识",
       owedFavor: false, agreements: [], resentments: [], sharedEvents: [], memories: [], promises: [], debts: [], favors: [],
@@ -160,9 +191,14 @@
     relation.internalRelationValue = clampRelation((relation.internalRelationValue ?? relation.value ?? 0) + delta);
     relation.value = relation.internalRelationValue;
     if (overrideStage) { relation.stageOverride = overrideStage; relation.relationStage = overrideStage; }
-    else { delete relation.stageOverride; relation.relationStage = stageForValue(relation.internalRelationValue); }
+    else if (state.spouseId===personId || state.familyState?.engagementPersonId===personId) {
+      relation.stageOverride=state.spouseId===personId?"伴侣":"订亲";
+      relation.relationStage=relation.stageOverride;
+    } else { delete relation.stageOverride; relation.relationStage = stageForValue(relation.internalRelationValue); }
     relation.status = relation.relationStage;
     relation.lastEncounterMonth = nowMonth(state);
+    state.relationshipHearts ??= {};
+    state.relationshipHearts[personId] = window.FamilyLife?.relationshipValueToHearts(relation.value) ?? 0;
     if (relation.internalRelationValue > 0) markKnown(state, personId);
     return { before, after: relation.relationStage };
   }
@@ -175,6 +211,11 @@
       relation.memories.push({ id: memoryId, text, month: nowMonth(state), year: state.demoYear, importance });
       relation.memories.sort((a, b) => b.importance - a.importance || b.month - a.month);
       relation.memories = relation.memories.slice(0, 8);
+      const person = ensureProfile(state.socialPeople?.[personId]);
+      if (importance >= 3 && person) {
+        const nextTrait = person.traits.find((trait) => !person.revealedTraits.includes(trait));
+        if (nextTrait) person.revealedTraits.push(nextTrait);
+      }
     }
     markKnown(state, personId);
   }
@@ -194,15 +235,23 @@
     const preferred = item.preferredByTags?.some((tag) => person.tags?.includes(tag));
     const disliked = item.dislikedByTags?.some((tag) => person.tags?.includes(tag));
     const sickBonus = item.category === "medicine" && /病|伤|休养/.test(relation.currentSituation ?? "");
-    const delta = sickBonus ? 3 : preferred ? 2 : disliked ? 0 : 1;
+    state.giftHistory ??= [];
+    const year = Math.floor(nowMonth(state) / 12);
+    const previous = state.giftHistory.filter((entry) => entry.personId === personId && entry.year === year);
+    const repeatedCategory = previous.filter((entry) => entry.category === item.category).length;
+    const gains = data.config.relationGains;
+    const baseDelta = sickBonus ? gains.important : preferred ? gains.preferredGift : gains.ordinaryGift;
+    const delta = previous.length >= 2 || repeatedCategory ? gains.repeatedGift : disliked ? 0 : baseDelta;
     const stageChange = changeRelation(state, personId, delta);
-    addMemory(state, personId, `gift:${item.id}`, `你曾赠送${item.name}`, preferred || sickBonus ? 3 : 2);
+    state.giftHistory.push({ personId, itemId: item.id, category: item.category, year, month: nowMonth(state) });
+    addMemory(state, personId, `gift:${item.id}:${nowMonth(state)}`, `你曾赠送${item.name}`, preferred || sickBonus ? 3 : 2);
     relation.availableEventLines.push(...(item.unlockedEvents ?? []));
     const reaction = sickBonus ? `${person.name}正为病情发愁，这份药材来得正及时。`
       : preferred ? `${person.name}接过${item.name}，看得出这份礼物正合心意。`
         : disliked ? `${person.name}礼貌收下，却显得有些不自在，似乎担心你另有所求。`
           : `${person.name}收下${item.name}，认真向你道了谢。`;
-    return { ok: true, message: `${reaction} 关系：${stageChange.before} → ${stageChange.after}。`, personId, stageChange };
+    const repeatedText = delta === 0 && !disliked ? "相似的礼物送得多了，对方更在意你平时是否记得来往。" : "";
+    return { ok: true, message: `${reaction}${repeatedText} 关系：${stageChange.before} → ${stageChange.after}。`, personId, stageChange };
   }
 
   function addPromise(state, personId, specification) {
@@ -229,7 +278,7 @@
       currentBeat: promise.currentBeat, maxBeats: promise.maxBeats, followUpDelay: 6, resolved: false,
       displayMode: "important",
       options: [
-        { id: "fulfill-promise", label: cost ? `履行承诺（${cost.toLocaleString("zh-CN")} 文）` : "履行承诺", conditions: { minStats: { money: cost / 1000 } }, result: "你按约办妥了这件事，没有让对方空等。", effects: {}, specialAction: { type: "social-promise", resolution: "fulfilled", promiseId: promise.promiseId } },
+        { id: "fulfill-promise", label: cost ? `履行承诺（${window.MoneyUtils.formatWen(cost)}）` : "履行承诺", conditions: { minStats: { money: cost / 1000 } }, result: "你按约办妥了这件事，没有让对方空等。", effects: {}, specialAction: { type: "social-promise", resolution: "fulfilled", promiseId: promise.promiseId } },
         ...(promise.currentBeat < promise.maxBeats ? [{ id: "extend-promise", label: "请求延期半年", result: "你坦白眼下的难处，希望再宽限半年。", effects: {}, specialAction: { type: "social-promise", resolution: "extended", promiseId: promise.promiseId } }] : []),
         { id: "explain-promise", label: "解释困难，另想办法补偿", result: "你没有装作忘记，而是说明实情并提出补偿。", effects: {}, specialAction: { type: "social-promise", resolution: "explained", promiseId: promise.promiseId } },
         { id: "break-promise", label: "违背承诺", result: "约定没有兑现，对方也记住了这次失信。", effects: {}, specialAction: { type: "social-promise", resolution: "broken", promiseId: promise.promiseId } },
@@ -289,7 +338,9 @@
       const pool = data.growthByOccupation[selected.person.occupation] ?? data.growthByOccupation.乡邻;
       const change = pool[Math.floor(random() * pool.length)];
       selected.relation.currentSituation = change;
-      selected.person.age += 1;
+      selected.person.age = Number.isFinite(selected.person.birthMonth)
+        ? Math.max(0, Math.floor((elapsed - selected.person.birthMonth) / 12))
+        : selected.person.age + 1;
       state.socialState.pendingEvents.push({ id: `growth-${selected.person.id}-${elapsed}`, personId: selected.person.id, text: `你听说，${selected.person.name}${change}` });
     }
     state.socialState.nextGrowthMonth = elapsed + 12 + Math.floor(random() * 13);
@@ -313,15 +364,32 @@
     return state.socialState.eventRecords[eventId] ?? { count: 0, lastMonth: -Infinity, currentBeat: 0, resolved: true };
   }
 
+  function romanceCandidates(state, ready = false) {
+    return knownPeople(state).filter(({ person, relation }) => {
+      const adult = currentPersonAge(state,person) >= data.config.adultAge;
+      const knownMonths = nowMonth(state) - (person.knownSinceMonth ?? 0);
+      const eligible = adult && knownMonths >= 6 && person.status !== "partnered"
+        && !["对手", "仇怨", "陌生"].includes(relation.relationStage)
+        && nowMonth(state) >= (relation.romanceClosedUntil ?? 0);
+      return eligible && (ready
+        ? relation.romanceStatus === "mutual" && (relation.romanceInterest ?? 0) >= data.config.romanceThreshold
+        : relation.romanceStatus === "unspoken" && (relation.value ?? 0) >= 4
+          && ((relation.memories?.length??0)+(relation.sharedEvents?.length??0)) >= 2);
+    });
+  }
+
   function eligibleEvent(definition, state, phase) {
     const record = eventRecord(state, definition.id);
     if (!definition.phases.includes(phase) || record.count >= definition.demoMaxOccurrences || nowMonth(state) - record.lastMonth < definition.cooldownMonths) return false;
     if (definition.id === "social-meeting" && !canIntroduce(state)) return false;
     if (definition.id === "social-theft" && (state.moneyWen < 4000 || state.socialState.theftOccurred)) return false;
     if (definition.id === "social-proposal") {
-      if (state.age < 18 || state.socialState.proposalOccurred) return false;
-      return knownPeople(state).some(({ relation }) => relation.internalRelationValue >= 3 && nowMonth(state) - (relation.lastEncounterMonth ?? 0) >= 6);
+      if (state.age < 21 || state.spouseId) return false;
+      return romanceCandidates(state, true).length > 0;
     }
+    if (definition.id === "social-romance-moment") return state.age >= 21 && !state.spouseId && romanceCandidates(state).length > 0;
+    if (definition.id === "social-matchmaker") return state.age >= 21 && !state.spouseId && canIntroduce(state)
+      && data.peoplePool.some((person) => !state.relationships[person.id] && !state.flags?.[`matchmaker-declined:${person.id}`] && person.age + Math.max(0, state.age - 15) >= data.config.adultAge);
     if (definition.id === "social-help-request" && !knownPeople(state).length && !canIntroduce(state)) return false;
     return true;
   }
@@ -331,6 +399,7 @@
       id: definition.id, category: "人物与乡里", title: definition.title,
       currentBeat: 1, maxBeats: definition.maxBeats, followUpDelay: 0, resolved: false,
       displayMode: ["social-theft", "social-proposal"].includes(definition.id) ? "important" : "inline",
+      personProfileId: participant?.id ?? null,
       schedulerMeta: { type: "social", primaryTag: "社会", variantId: "default", participant: participant?.name ?? null, participantId: participant?.id ?? null },
     };
   }
@@ -410,7 +479,7 @@
     const companion = knownPeople(state).sort((a, b) => b.relation.internalRelationValue - a.relation.internalRelationValue)[0]?.person ?? null;
     return {
       ...socialEventBase(definition, companion), socialContext: { lossWen, companionId: companion?.id ?? null },
-      description: `你从集市回家，摸向钱袋时才发现系绳已经被割断，里面少了 ${lossWen.toLocaleString("zh-CN")} 文。`,
+      description: `你从集市回家，摸向钱袋时才发现系绳已经被割断，里面少了 ${window.MoneyUtils.formatWen(lossWen)}。`,
       options: [
         { id: "theft-search", label: "立刻回头寻找", result: "你沿原路追查，在巷口看到一个神色慌张的少年。", effects: {}, specialAction: { type: "social-theft-start", pursue: "search" } },
         { id: "theft-report", label: "报给市集管事", result: "管事封住几个出口，并让人留意可疑的钱袋。", effects: {}, specialAction: { type: "social-theft-start", pursue: "report" } },
@@ -420,14 +489,49 @@
     };
   }
 
+  function buildRomanceMoment(state, definition, random) {
+    const options = romanceCandidates(state);
+    const candidate = options[Math.floor(random() * options.length)];
+    if (!candidate) return null;
+    const person = candidate.person;
+    const shared = candidate.relation.memories?.find((memory) => memory.importance >= 2)?.text;
+    const place = person.tags?.includes("爱书") ? "书摊收灯后" : person.tags?.includes("务农") ? "秋收归途" : "镇上的灯会散场时";
+    return {
+      ...socialEventBase(definition, person),
+      description: `${place}，${person.name}特意等你同行。${shared ? `你们曾有过“${shared}”的往来。` : "你们一路谈起近来的打算。"}`,
+      options: [
+        { id: "romance-respond", label: "坦白说愿意再多了解彼此", result: `${person.name}听明白你的心意，约定以后认真相处。`, effects: {}, specialAction: { type: "social-romance", personId: person.id, resolution: "respond" } },
+        { id: "romance-friend", label: "感谢关心，仍以朋友相待", result: `${person.name}接受了你的界限，你们仍可保持往来。`, effects: {}, specialAction: { type: "social-romance", personId: person.id, resolution: "friends" } },
+        { id: "romance-decline", label: "婉拒单独同行", result: `你把态度说清，${person.name}没有继续追问。`, effects: {}, specialAction: { type: "social-romance", personId: person.id, resolution: "decline" } },
+      ],
+    };
+  }
+
+  function buildMatchmaker(state, definition, random) {
+    const pool = data.peoplePool.filter((person) => !state.relationships[person.id] && !state.flags?.[`matchmaker-declined:${person.id}`]
+      && person.age + Math.max(0, state.age - 15) >= data.config.adultAge);
+    const template = pool[Math.floor(random() * pool.length)];
+    if (!template) return null;
+    const person = ensureProfile({ ...template, age: template.age + Math.max(0, state.age - 15) });
+    state.socialPeople[person.id] ??= person;
+    return {
+      ...socialEventBase(definition, person),
+      description: `媒人因你这些年的乡里名声登门，说${person.name}在${person.occupation}营生，愿先见一面。双方尚不相识。`,
+      options: [
+        { id: "match-meet", label: `与${person.name}见面，听对方亲自说`, result: `你见到了${person.name}，双方约定先从相识做起。`, effects: {}, specialAction: { type: "social-matchmaker", personId: person.id, resolution: "meet" } },
+        { id: "match-inquire", label: "请媒人说明对方近况", result: `媒人说起${person.name}眼下的营生与家况，提醒你仍需亲自核实。`, effects: {}, specialAction: { type: "social-matchmaker", personId: person.id, resolution: "inquire" } },
+        { id: "match-decline", label: "婉拒这次介绍", result: "媒人收起名帖，这次介绍就此结束。", effects: {}, specialAction: { type: "social-matchmaker", personId: person.id, resolution: "decline" } },
+      ],
+    };
+  }
+
   function buildProposal(state, definition) {
-    const candidate = knownPeople(state)
-      .filter(({ relation }) => relation.internalRelationValue >= 3 && nowMonth(state) - (relation.lastEncounterMonth ?? 0) >= 6)
-      .sort((a, b) => b.relation.internalRelationValue - a.relation.internalRelationValue)[0];
+    const candidate = romanceCandidates(state, true)
+      .sort((a, b) => (b.relation.romanceInterest ?? 0) - (a.relation.romanceInterest ?? 0))[0];
     if (!candidate) return null;
     return {
       ...socialEventBase(definition, candidate.person),
-      description: `一位熟人替${candidate.person.name}递来口信。对方并非催着定亲，只想知道你是否愿意在往后多了解彼此。`,
+      description: `${candidate.person.name}记得你们此前的特别同行，托熟人问你是否愿意认真考虑婚事。答应了解不等于立刻成婚。`,
       options: [
         { id: "proposal-consider", label: "愿意进一步了解", result: "你没有立刻谈婚事，只答应让彼此多走近一步。", effects: {}, specialAction: { type: "social-proposal", personId: candidate.person.id, resolution: "consider" } },
         { id: "proposal-family", label: "先询问对方家庭情况", result: "你认真问清双方家庭和未来打算，没有草率答应。", effects: {}, specialAction: { type: "social-proposal", personId: candidate.person.id, resolution: "ask" } },
@@ -435,6 +539,18 @@
         { id: "proposal-decline", label: "婉言谢绝", result: "你把话说得清楚，也尽量没有伤及对方体面。", effects: {}, specialAction: { type: "social-proposal", personId: candidate.person.id, resolution: "decline" } },
       ],
     };
+  }
+
+  function buildMatchmakerFollowUp(state, personId) {
+    const person = state.socialPeople[personId];
+    if (!person) return null;
+    return { id: `matchmaker-followup-${personId}`, category: "媒人回话", title: `${person.name}的近况`, currentBeat: 2, maxBeats: 2,
+      personProfileId: personId, displayMode: "inline",
+      description: `媒人说${person.description ?? `${person.name}以${person.occupation}谋生`}。这只是媒人的说法，见面后才能自己判断。`,
+      options: [
+        { id: "match-follow-meet", label: "约见本人，亲自了解", result: `你与${person.name}见了一面，先从相识开始。`, effects: {}, specialAction: { type: "social-matchmaker", personId, resolution: "meet" } },
+        { id: "match-follow-decline", label: "听完后婉拒", result: "你请媒人转达谢意，这次介绍到此为止。", effects: {}, specialAction: { type: "social-matchmaker", personId, resolution: "decline" } },
+      ], schedulerMeta: { type: "social", primaryTag: "社会", variantId: "matchmaker-followup", participant: person.name, participantId: personId } };
   }
 
   function selectEvent(state, phase, random = Math.random) {
@@ -456,6 +572,8 @@
     if (selected.id === "social-help-request") return buildHelpRequest(state, selected, random);
     if (selected.id === "social-scam") return buildScam(state, selected);
     if (selected.id === "social-theft") return buildTheft(state, selected);
+    if (selected.id === "social-romance-moment") return buildRomanceMoment(state, selected, random);
+    if (selected.id === "social-matchmaker") return buildMatchmaker(state, selected, random);
     return buildProposal(state, selected);
   }
 
@@ -508,11 +626,11 @@
       if (action.resolution === "repaid") {
         const returned = Math.round(debt.amountWen * 1.1); state.moneyWen += returned; syncMoney(state); debt.status = "repaid"; delete state.flags["open-personal-loan"];
         recordMoney(state, `${getPerson(state, action.personId).name}归还借款`, returned, "loan-result");
-        changeRelation(state, action.personId, 1); addMemory(state, action.personId, `debt-repaid:${debt.debtId}`, "对方按约归还了借款", 3); notices.push(`收回 ${returned.toLocaleString("zh-CN")} 文`);
+        changeRelation(state, action.personId, 1); addMemory(state, action.personId, `debt-repaid:${debt.debtId}`, "对方按约归还了借款", 3); notices.push(`收回 ${window.MoneyUtils.formatWen(returned)}`);
       } else if (action.resolution === "extended") {
         debt.beat = Math.min(3, debt.beat + 1); debt.dueMonth = nowMonth(state) + 6; changeRelation(state, action.personId, -1); notices.push("归还日期延后六个月。");
       } else if (action.resolution === "partial") {
-        const returned = Math.round(debt.amountWen * 0.5); state.moneyWen += returned; syncMoney(state); debt.status = "partial"; delete state.flags["open-personal-loan"]; notices.push(`收回 ${returned.toLocaleString("zh-CN")} 文，其余不再追索。`);
+        const returned = Math.round(debt.amountWen * 0.5); state.moneyWen += returned; syncMoney(state); debt.status = "partial"; delete state.flags["open-personal-loan"]; notices.push(`收回 ${window.MoneyUtils.formatWen(returned)}，其余不再追索。`);
         recordMoney(state, "收回部分借款", returned, "loan-result");
       } else {
         debt.status = "forgiven"; delete state.flags["open-personal-loan"]; changeRelation(state, action.personId, 2); addMemory(state, action.personId, `debt-forgiven:${debt.debtId}`, "你免去了对方无力归还的借款", 4); addTagProgress(state, "重情", 2); notices.push("这笔借款已经免去。");
@@ -564,7 +682,7 @@
       const loss = event.socialContext.lossWen;
       state.moneyWen = Math.max(0, state.moneyWen - loss); syncMoney(state); state.socialState.theftOccurred = true;
       recordMoney(state, "市集失窃", -loss, "theft");
-      notices.push(`失去 ${loss.toLocaleString("zh-CN")} 文`);
+      notices.push(`失去 ${window.MoneyUtils.formatWen(loss)}`);
       if (action.pursue !== "none") return { notices, followUp: buildTheftFollowUp(state, { ...event.socialContext, pursue: action.pursue }) };
       addTagProgress(state, "为人谨慎", 1);
     } else if (action.type === "social-theft-resolve") {
@@ -578,14 +696,49 @@
       const recovered = Math.round(context.lossWen * recoveredRatio);
       state.moneyWen += recovered; syncMoney(state);
       if (recovered) recordMoney(state, "追回失窃钱财", recovered, "theft-recovery");
-      notices.push(recovered ? `追回 ${recovered.toLocaleString("zh-CN")} 文` : "钱财未能追回");
+      notices.push(recovered ? `追回 ${window.MoneyUtils.formatWen(recovered)}` : "钱财未能追回");
       addTagProgress(state, "为人谨慎", 1);
+    } else if (action.type === "social-romance") {
+      const relation = state.relationships[action.personId];
+      const person = getPerson(state, action.personId);
+      if (!relation || !person || currentPersonAge(state,person) < data.config.adultAge) return { notices: ["这段相处已不再适合继续发展。"] };
+      if (action.resolution === "respond") {
+        relation.romanceInterest = data.config.romanceThreshold;
+        relation.romanceStatus = "mutual";
+        changeRelation(state, action.personId, data.config.relationGains.important);
+        addMemory(state, action.personId, `romance:${nowMonth(state)}`, `你们在${person.tags?.includes("爱书") ? "书摊" : "镇上"}认真谈过彼此的心意`, 5);
+        if (state.familyState) state.familyState.courtshipPersonId = action.personId;
+        notices.push(`${person.name}愿意继续了解你；这份心意已单独记下，不会把普通友情当作婚约。`);
+      } else {
+        relation.romanceInterest = 0;
+        relation.romanceStatus = action.resolution === "friends" ? "friends" : "declined";
+        relation.romanceClosedUntil = nowMonth(state) + data.config.romanceCooldownMonths;
+        addMemory(state, action.personId, `romance-boundary:${nowMonth(state)}`, action.resolution === "friends" ? "你们约定继续做朋友" : "你婉拒了进一步的感情发展", 4);
+        notices.push(action.resolution === "friends" ? `你与${person.name}仍可保持深厚友情。` : `${person.name}接受了你的婉拒。`);
+      }
+    } else if (action.type === "social-matchmaker") {
+      const person = state.socialPeople?.[action.personId];
+      if (!person) return { notices: ["媒人未能找到原先介绍的人，这件事就此作罢。"] };
+      if (action.resolution === "inquire") return { notices: [`媒人带回${person.name}的已知近况，仍需你亲自判断。`], followUp: buildMatchmakerFollowUp(state, person.id) };
+      if (action.resolution === "meet") {
+        const relation = introducePerson(state, person.id, 1);
+        if (!relation) return { notices: ["这次见面未能约成，媒人会另行告知。"] };
+        relation.romanceStatus = "unspoken";
+        addMemory(state, person.id, `matchmaker-meet:${nowMonth(state)}`, "经媒人介绍初次见面，尚未谈定婚事", 3);
+        notices.push(`你已认识${person.name}，是否继续发展仍由之后的相处决定。`);
+      } else {
+        state.flags[`matchmaker-declined:${person.id}`] = true;
+        notices.push(`你婉拒了${person.name}的介绍，这次名帖不再重复递来。`);
+      }
     } else if (action.type === "social-proposal") {
       state.socialState.proposalOccurred = true;
-      if (action.resolution === "consider") { changeRelation(state, action.personId, 1, "有意之人"); addMemory(state, action.personId, "proposal-considered", "你答应进一步了解彼此", 5); notices.push("关系变为：有意之人"); }
-      else if (action.resolution === "ask") { changeRelation(state, action.personId, 1); addMemory(state, action.personId, "proposal-asked-family", "你认真询问了双方家庭情况", 3); notices.push("你们决定先了解彼此家庭。"); }
-      else if (action.resolution === "delay") { addMemory(state, action.personId, "proposal-delayed", "你暂缓回应了这份心意", 3); notices.push("这份心意暂时没有定论。"); }
-      else { changeRelation(state, action.personId, -1); addMemory(state, action.personId, "proposal-declined", "你婉拒了进一步了解", 3); notices.push("你清楚地婉拒了求亲。"); }
+      const relation = state.relationships[action.personId];
+      const person = getPerson(state, action.personId);
+      if (!relation || !person || relation.romanceStatus !== "mutual") return { notices: ["原先的心意已有变化，这次求亲没有继续。"] };
+      if (action.resolution === "consider") { changeRelation(state, action.personId, 1, "有意之人"); addMemory(state, action.personId, "proposal-considered", "你答应进一步了解彼此", 5); if (state.familyState) state.familyState.courtshipPersonId = action.personId; notices.push(`你与${person.name}愿意继续商量婚约。`); }
+      else if (action.resolution === "ask") { addMemory(state, action.personId, "proposal-asked-family", "你认真询问了双方家庭情况", 3); notices.push(`${person.name}目前以${person.occupation}谋生；${person.description ?? "更多家况仍待核实"}。你们约定下次再谈婚事。`); relation.romanceClosedUntil = nowMonth(state) + 6; }
+      else if (action.resolution === "delay") { relation.proposalDelayCount = (relation.proposalDelayCount ?? 0) + 1; relation.romanceClosedUntil = nowMonth(state) + 12; if (relation.proposalDelayCount > 1) relation.romanceStatus = "friends"; addMemory(state, action.personId, `proposal-delayed:${nowMonth(state)}`, "你暂缓回应了婚事", 3); notices.push(relation.proposalDelayCount > 1 ? `你与${person.name}决定把婚事放下，继续按朋友相处。` : `你与${person.name}约定一年后再谈，不会无限延期。`); }
+      else { relation.romanceStatus = "declined"; relation.romanceInterest = 0; relation.romanceClosedUntil = nowMonth(state) + data.config.romanceCooldownMonths; addMemory(state, action.personId, "proposal-declined", "你婉拒了婚事，仍尊重彼此过往", 3); notices.push(`你清楚地婉拒了${person.name}的求亲。`); }
     }
     return { notices };
   }
@@ -608,6 +761,7 @@
 
   window.SocialEngine = {
     initialize, getPerson, findPersonIdByName, knownPeople, introducePerson, ensurePersonForName,
+    ensureProfile, migrateProfiles,
     syncRelationStage, changeRelation, addMemory, addTagProgress, giveGift, addPromise,
     nextDueStageEvent, advanceTime, phaseTriggerChance, selectEvent, applyAction, recordEvent,
   };

@@ -21,7 +21,8 @@
         <p class="intro">从出生与家门起步，在烟火人间经营自己的一生。</p>
 
         <button class="primary-button" id="start-button" type="button">开始游戏</button>
-        <p class="version-note">Alpha 0.1.0 · 网页原型 · 第一阶段</p>
+        <button class="secondary-button" id="resume-save-button" type="button" hidden>继续本地存档</button>
+        <p class="version-note">Alpha 0.1.0 · 网页原型 · 0—35岁可玩版</p>
       </section>
 
       <section
@@ -332,6 +333,7 @@
           <div class="statusbar-secondary">
             <span id="event-progress"></span>
             <span>年度重心：<strong id="status-focus">尚未选择</strong></span>
+            <span id="status-identity" hidden></span>
           </div>
         </header>
 
@@ -429,7 +431,8 @@
         hidden
       >
         <header class="section-heading ending-heading">
-          <p class="eyebrow">第一阶段人生小结</p>
+          <p class="eyebrow" id="ending-eyebrow">第一阶段人生小结</p>
+          <div class="ending-avatar-frame" id="ending-avatar" aria-label="当前人物头像"></div>
           <h2 id="ending-title" tabindex="-1"></h2>
           <p id="ending-age"></p>
         </header>
@@ -464,10 +467,13 @@
           </section>
         </article>
 
-        <button class="primary-button ending-restart" id="restart-button" type="button">
+        <button class="primary-button ending-continue" id="continue-life-button" type="button">
+          继续这一生
+        </button>
+        <button class="secondary-button ending-restart" id="restart-button" type="button">
           再开一局
         </button>
-        <p class="coming-soon">继续完整人生 · 后续开放</p>
+        <p class="coming-soon" id="ending-coming-soon">第二阶段可继续游玩</p>
       </section>
     </main>
 
@@ -496,20 +502,40 @@
     <script src="avatar-data.js"></script>
     <script src="progression-data.js"></script>
     <script src="life-data.js"></script>
+    <script src="life-stage.js"></script>
     <script src="economy-data.js"></script>
+    <script src="money-utils.js"></script>
     <script src="characters.js"></script>
     <script src="events.js"></script>
     <script src="story-data.js"></script>
     <script src="mainline-data.js"></script>
     <script src="event-pool-data.js"></script>
+    <script src="wealth-events.js"></script>
+    <script src="establishment-data.js"></script>
     <script src="social-data.js"></script>
+    <script src="family-life.js"></script>
+    <script src="milestone-engine.js"></script>
+    <script src="exam-engine.js"></script>
+    <script src="career-engine.js"></script>
+    <script src="research-engine.js"></script>
     <script src="game-engine.js"></script>
     <script src="progression-engine.js"></script>
     <script src="economy-engine.js"></script>
+    <script src="asset-engine.js"></script>
     <script src="social-engine.js"></script>
+    <script src="long-projects.js"></script>
+    <script src="establishment-engine.js"></script>
     <script src="item-actions.js"></script>
+    <script src="household-goods.js"></script>
     <script src="chapter-hook.js"></script>
     <script src="event-scheduler.js"></script>
+    <script src="platform/platform-detect.js"></script>
+    <script src="platform/family-score.js"></script>
+    <script src="platform/save-schema.js"></script>
+    <script src="platform/web-adapter.js"></script>
+    <script src="platform/taptap-adapter.js"></script>
+    <script src="platform/wechat-adapter.js"></script>
+    <script src="platform/platform-service.js"></script>
     <script src="script.js"></script>
   </body>
 </html>

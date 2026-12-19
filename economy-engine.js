@@ -1,11 +1,10 @@
 (function () {
-  const clampMoney = (value) => Math.max(0, Math.round(value));
+  const clampMoney = (value) => window.MoneyUtils.clampWen(value);
   const randomInteger = ([min, max], random = Math.random) => Math.floor(random() * (max - min + 1)) + min;
 
   function syncMoney(state) {
     state.moneyWen = clampMoney(state.moneyWen);
-    const precision = window.ECONOMY_CONFIG?.currency?.liangPrecision ?? 2;
-    state.money = Number((state.moneyWen / 1000).toFixed(precision));
+    state.money = window.MoneyUtils.wenToLiang(state.moneyWen);
     if (state.stageGoal) {
       state.stageGoal.peaks = state.stageGoal.peaks ?? {};
       state.stageGoal.peaks.money = Math.max(state.stageGoal.peaks.money ?? 0, state.money);
@@ -28,12 +27,15 @@
 
   function createAsset(template, instanceId, overrides = {}) {
     return {
-      instanceId, templateId: template.id, name: template.name, type: template.type,
+      id: instanceId, instanceId, templateId: template.id, name: template.name, type: template.type,
       purchasePrice: template.purchasePrice, level: 1, incomeCycle: template.incomeCycle,
       baseIncome: template.baseIncome, maintenance: template.maintenance,
-      status: "良好", isRepairing: false, risks: [...template.risks],
+      acquiredMonth: 0, acquisitionCost: template.purchasePrice,
+      condition: "良好", status: "良好", isRepairing: false, risks: [...template.risks],
       sellable: template.sellable, variance: template.variance ?? 0,
-      quantity: 1, ...overrides,
+      quantity: 1, monthlyIncome: template.incomeCycle === "monthly" ? template.baseIncome : 0,
+      monthlyExpense: template.maintenance, managerCharacterId: "protagonist",
+      partnerCharacterIds: [], flags: [], history: [], ...overrides,
     };
   }
 
@@ -56,7 +58,7 @@
   }
 
   function initializeEconomy(state, config, random = Math.random) {
-    state.moneyWen = Math.round(state.money * config.currency.wenPerLiang);
+    state.moneyWen = window.MoneyUtils.clampWen(window.MoneyUtils.liangToWen(state.money));
     const protagonist = createMember({ id: "protagonist", name: state.name, roleType: "protagonist", age: state.age, config });
     protagonist.baseMonthlyIncome = config.monthly.protagonistIncome;
     state.householdMembers = { protagonist };
@@ -81,6 +83,7 @@
       assistance: { uses: 0, enabled: config.assistance.enabled },
       notices: [],
     };
+    window.AssetEngine?.migrate(state);
     return state.economy;
   }
 
@@ -92,20 +95,36 @@
     return { incomePenalty: member.disease.incomePenalty + restPenalty, medicalCost };
   }
 
+  function memberHealthLabel(member) {
+    if (member?.disease) return member.disease.treatment === "rest" ? "休养中" : "患病";
+    if (["康健", "患病", "休养中"].includes(member?.healthState)) return member.healthState;
+    if (["康健", "患病", "休养中"].includes(member?.status)) return member.status;
+    return "健康未记录";
+  }
+
   function calculateMemberIncome(state) {
-    return Object.values(state.householdMembers).flatMap((member) => {
+    const memberLines=Object.values(state.householdMembers).flatMap((member) => {
       if (!member.laborCapable || member.isMinor) return [];
       const disease = getDiseaseImpact(member);
-      const amount = Math.max(0, member.baseMonthlyIncome - disease.incomePenalty);
-      return [{ key: `member:${member.id}`, label: `${member.relation}营生`, amount }];
+      const occupationAbility = member.abilities?.commerce ?? member.abilities?.diligence ?? 0;
+      const abilityMultiplier = member.role === "spouse" || member.roleType === "partner"
+        ? 1 + Math.min(0.2, occupationAbility * 0.004) : 1;
+      const managedAssetBonus = (member.role === "spouse" || member.roleType === "partner")
+        && Object.values(state.assets ?? {}).some((asset) => asset.managerCharacterId === member.id) ? 1.08 : 1;
+      const amount = Math.max(0, Math.round((member.baseMonthlyIncome ?? member.monthlyIncome ?? 0) * abilityMultiplier * managedAssetBonus - disease.incomePenalty));
+      const career = member.id === "protagonist" && state.careerId ? state.careerIdentity : member.occupation;
+      return [{ key: `member:${member.id}`, label: career ? `${member.name}·${career}` : `${member.relation}营生`, amount }];
     });
+    const elapsed=state.economy.calendar.monthsElapsed;
+    const orders=(state.economy.contracts??[]).filter(contract=>contract.startMonth<=elapsed&&contract.endMonth>elapsed&&state.assets?.[contract.assetId]&&window.AssetEngine.operating(state.assets[contract.assetId]));
+    return [...memberLines,...orders.map(contract=>({key:`contract:${contract.id}`,label:"固定订单回款",amount:contract.monthlyIncomeWen}))];
   }
 
   function calculateHouseholdExpenses(state) {
     const lines = Object.values(state.householdMembers).map((member) => ({
       key: `living:${member.id}`, label: member.isMinor ? `${member.name}抚养` : `${member.name}生活`, amount: -member.baseMonthlyExpense,
     }));
-    const relief = state.economy?.nextMonthExpenseRelief ?? 0;
+    const relief = (state.economy?.nextMonthExpenseRelief ?? 0) + (window.AssetEngine?.houseInfo(state).lifeRelief??0);
     if (relief && lines.length) lines[0].amount = Math.min(0, lines[0].amount + relief);
     Object.values(state.householdMembers).forEach((member) => {
       const impact = getDiseaseImpact(member);
@@ -115,7 +134,7 @@
   }
 
   function assetEarnsThisMonth(asset, month) {
-    if (asset.isRepairing || asset.status === "损坏") return false;
+    if (asset.isRepairing || ["损坏", "停业", "空置", "关闭"].includes(asset.status)) return false;
     if (asset.incomeCycle === "monthly") return true;
     if (asset.incomeCycle === "quarterly") return [3, 6, 9, 12].includes(month);
     return false;
@@ -124,13 +143,18 @@
   function calculateAssetIncome(state, random = null) {
     const month = state.economy.calendar.month;
     return Object.values(state.assets).flatMap((asset) => {
+      if(Number.isFinite(asset.incomePausedUntil) && state.economy.calendar.monthsElapsed < asset.incomePausedUntil)return [];
       if (!assetEarnsThisMonth(asset, month) || !asset.baseIncome) return [];
       const variation = random && asset.variance ? 1 + (random() * 2 - 1) * asset.variance : 1;
       const focusBonus = state.annualFocus === "farming" && asset.type === "field" ? 1.1
         : state.annualFocus === "trade" && ["shop", "workshop", "rental"].includes(asset.type) ? 1.1 : 1;
       const toolBonus = asset.type === "field" && state.flags["farm-tools-equipped"] ? 1.05 : 1;
       const seedBonus = asset.type === "field" && state.flags["seeded-next-harvest"] ? 1.2 : 1;
-      return [{ key: `asset-income:${asset.instanceId}`, label: `${asset.name}收益`, amount: Math.round(asset.baseIncome * variation * focusBonus * toolBonus * seedBonus) }];
+      const conditionMultiplier = asset.status === "良好" ? 1 : asset.status === "尚可" ? 0.9 : asset.status === "待修" ? 0.7 : 0.82;
+      const levelMultiplier = 1;
+      const helperMultiplier = asset.flags?.includes("has-helper") ? 1.08 : 1;
+      const rumorMultiplier = state.economy?.rumors?.some((rumor) => rumor.id === "trade-road-break" && rumor.revealed && rumor.severity === "severe" && ["shop", "workshop"].includes(asset.type)) ? 0.82 : 1;
+      return [{ key: `asset-income:${asset.instanceId}`, label: `${asset.name}收益`, amount: Math.round((window.AssetEngine?.incomeBase(asset) ?? asset.baseIncome) * variation * focusBonus * toolBonus * seedBonus * conditionMultiplier * levelMultiplier * helperMultiplier * rumorMultiplier) }];
     });
   }
 
@@ -145,32 +169,32 @@
   }
 
   function syncLandAsset(state, config) {
-    if (state.land <= 0) {
-      delete state.assets.fields;
-      return;
-    }
-    const fields = state.assets.fields ?? createAsset(config.assets.field, "fields");
-    fields.name = `${state.land}亩家田`;
-    fields.quantity = state.land;
-    fields.baseIncome = config.assets.field.baseIncome * state.land;
-    fields.maintenance = config.assets.field.maintenance * state.land;
-    state.assets.fields = fields;
+    if(window.AssetEngine){window.AssetEngine.migrate(state);window.AssetEngine.syncLand(state);}
   }
 
   function calculateMonthlySettlement(state, random = null) {
+    window.AssetEngine?.applyFees(state);
     const lines = [
       ...calculateMemberIncome(state),
       ...calculateAssetIncome(state, random),
       ...calculateHouseholdExpenses(state),
       ...calculateAssetExpenses(state),
     ];
-    const income = lines.filter((line) => line.amount > 0).reduce((sum, line) => sum + line.amount, 0);
-    const expense = -lines.filter((line) => line.amount < 0).reduce((sum, line) => sum + line.amount, 0);
-    return { lines, income, expense, net: income - expense };
+    const normalizedLines = lines.map((line) => ({ ...line, amount: window.MoneyUtils.normalizeWen(line.amount) }));
+    const income = normalizedLines.filter((line) => line.amount > 0).reduce((sum, line) => sum + line.amount, 0);
+    const expense = -normalizedLines.filter((line) => line.amount < 0).reduce((sum, line) => sum + line.amount, 0);
+    return { lines: normalizedLines, income, expense, net: window.MoneyUtils.normalizeWen(income - expense) };
   }
 
   function recordLedger(state, entry) {
-    state.economy.ledger.push(entry);
+    const normalizedEntry = {
+      ...entry,
+      lines: (entry.lines ?? []).map((line) => ({ ...line, amount: window.MoneyUtils.normalizeWen(line.amount) })),
+      income: window.MoneyUtils.normalizeWen(entry.income ?? 0),
+      expense: window.MoneyUtils.normalizeWen(entry.expense ?? 0),
+      net: window.MoneyUtils.normalizeWen(entry.net ?? 0),
+    };
+    state.economy.ledger.push(normalizedEntry);
     if (state.economy.ledger.length > 160) state.economy.ledger.shift();
   }
 
@@ -185,6 +209,7 @@
       awaitingTreatment: Boolean(options.awaitingTreatment),
     };
     member.status = "患病";
+    state.economy.nextDiseaseMonth=state.economy.calendar.monthsElapsed+config.development.diseaseCooldownMonths;
     state.economy.notices.push(`${member.name}染上${disease.name}。`);
     return true;
   }
@@ -198,13 +223,14 @@
         state.economy.notices.push(`${member.name}的${member.disease.name}已经痊愈。`);
         member.disease = null;
         member.status = "康健";
+        member.healthState = "康健";
       }
     });
   }
 
   function maybeStartDisease(state, config, random) {
     const member = state.householdMembers.protagonist;
-    if (member.disease) return;
+    if (member.disease || state.economy.calendar.monthsElapsed < (state.economy.nextDiseaseMonth??0)) return;
     const month = state.economy.calendar.month;
     const restModifier = state.annualFocus === "rest" ? 0.35 : 1;
     if ([1, 2, 11, 12].includes(month) && random() < config.diseaseIncidence.seasonalCold * restModifier) {
@@ -245,7 +271,7 @@
       rumor.revealed = true;
       rumor.status = "revealed";
       rumor.severity = severity;
-      const amountText = impact > 0 ? ` 家中额外损失 ${impact} 文。` : impact < 0 ? ` 家中因此受益 ${Math.abs(impact)} 文。` : " 家中没有直接损失。";
+      const amountText = impact > 0 ? ` 家中额外损失 ${window.MoneyUtils.formatWen(impact)}。` : impact < 0 ? ` 家中因此受益 ${window.MoneyUtils.formatWen(Math.abs(impact))}。` : " 家中没有直接损失。";
       rumor.result = `${definition.results[severity]}${amountText}`;
       recordLedger(state, { type: "risk", year: state.demoYear, month: state.economy.calendar.month, absoluteMonth: elapsed, label: `${definition.title}揭晓`, lines: [{ label: definition.title, amount: -impact }], income: impact < 0 ? -impact : 0, expense: impact > 0 ? impact : 0, net: -impact });
       state.economy.notices.push(`${definition.title}有了结果。`);
@@ -257,18 +283,18 @@
     const settlement = calculateMonthlySettlement(state, random);
     state.moneyWen = clampMoney(state.moneyWen + settlement.net);
     syncMoney(state);
-    const entry = { type: "monthly", year: state.demoYear, month: calendar.month, ...settlement };
+    const entry = { type: "monthly", year: state.demoYear, month: calendar.month, absoluteMonth: calendar.monthsElapsed, ...settlement };
     recordLedger(state, entry);
     state.economy.lastSettlement = entry;
     if (state.economy.nextMonthExpenseRelief) state.economy.nextMonthExpenseRelief = 0;
-    if (settlement.lines.some((line) => line.key === "asset-income:fields") && state.flags["seeded-next-harvest"]) delete state.flags["seeded-next-harvest"];
+    if (settlement.lines.some((line) => line.key?.startsWith("asset-income:") && state.assets[line.key.slice(13)]?.type === "field") && state.flags["seeded-next-harvest"]) delete state.flags["seeded-next-harvest"];
+    window.AssetEngine?.trackMonth(state, settlement);
     progressDiseases(state, config, random);
     calendar.monthsElapsed += 1;
     calendar.month = (calendar.month % 12) + 1;
-    state.age = 15 + Math.floor(calendar.monthsElapsed / 12);
-    if (calendar.monthsElapsed % 12 === 0) {
-      Object.values(state.householdMembers).forEach((member) => { member.age += 1; });
-    }
+    if (window.EstablishmentEngine) window.EstablishmentEngine.syncHouseholdAges(state);
+    else state.age = 15 + Math.floor(calendar.monthsElapsed / 12);
+    window.FamilyLife?.captureChildNodes(state);
     refreshMarket(state, config, random);
     if (!state.economy.repairResolved && !state.economy.repairIncident && calendar.monthsElapsed >= 12) {
       state.economy.repairIncident = JSON.parse(JSON.stringify(config.repairIncident));
@@ -276,7 +302,11 @@
       home.status = "漏雨";
     }
     revealRumors(state, config);
-    resolveInvestments(state);
+    entry.investmentIncome=resolveInvestments(state);
+    if(window.LongProjectEngine){
+      const project=window.LongProjectEngine.advanceMonth(state,entry,random);
+      entry.projectIncome=project.income;entry.projectExpense=project.expense;entry.projectNet=project.net;
+    }
     return entry;
   }
 
@@ -287,8 +317,8 @@
     }
     const entries = [];
     for (let index = 0; index < count; index += 1) entries.push(settleMonth(state, config, random));
-    const net = entries.reduce((sum, entry) => sum + entry.net, 0);
-    const summary = { months: count, net, income: entries.reduce((sum, entry) => sum + entry.income, 0), expense: entries.reduce((sum, entry) => sum + entry.expense, 0) };
+    const net = entries.reduce((sum, entry) => sum + entry.net + (entry.projectNet??0) + (entry.investmentIncome??0), 0);
+    const summary = { months: count, net, income: entries.reduce((sum, entry) => sum + entry.income + (entry.projectIncome??0) + (entry.investmentIncome??0), 0), expense: entries.reduce((sum, entry) => sum + entry.expense + (entry.projectExpense??0), 0) };
     state.economy.lastAdvanceSummary = summary;
     maybeStartDisease(state, config, random);
     return summary;
@@ -299,11 +329,25 @@
     if (item.purchaseType === "durable" && (state.items[item.item.id]?.quantity ?? 0) >= item.maxQuantity) return false;
     if (item.purchaseType === "upgrade" && (state.economy.upgrades[item.upgradeId] ?? 0) >= item.maxLevel) return false;
     if (item.purchaseType === "asset") {
-      if (item.assetTemplate === "field") return state.land < item.holdingLimit;
-      const templateId = config.assets[item.assetTemplate].id;
-      return Object.values(state.assets).filter((asset) => asset.templateId === templateId).length < item.holdingLimit;
+      return Boolean(window.AssetEngine.quote(state,item.assetTemplate,item.price));
     }
     return true;
+  }
+
+  function availableMarketOffers(state, config) {
+    const market = state.economy?.market;
+    if (!market?.active) return [];
+    const elapsed = state.economy.calendar.monthsElapsed;
+    return market.offers.filter((offer) => {
+      if ((offer.stock ?? 1) <= 0 || offer.expiresAt <= elapsed) return false;
+      const item = config.marketCatalog.find((entry) => entry.id === offer.catalogId);
+      if (item && !marketItemAllowed(item, state, config)) return false;
+      if (offer.item) {
+        const definition = window.ItemActions.definitionFor(offer.item);
+        if ((state.items[definition.id]?.quantity ?? 0) >= (definition.maxQuantity ?? 99)) return false;
+      }
+      return true;
+    });
   }
 
   function weightedMarketPick(items, state, random) {
@@ -359,6 +403,7 @@
     market.offers = selected.map((item) => ({
       offerId: `${item.id}-${elapsed}`, catalogId: item.id, name: item.name,
       purchaseType: item.purchaseType, price: Math.round(item.price * (severeRumor ? 1.1 : 1)),
+      stock: config.development.marketStock[item.purchaseType]??1, basePrice: item.price,
       assetTemplate: item.assetTemplate, item: item.item, resource: item.resource,
       upgradeId: item.upgradeId, maxLevel: item.maxLevel, levelNames: item.levelNames,
       returnAfterMonths: item.returnAfterMonths, returnMoney: item.returnMoney,
@@ -373,41 +418,46 @@
     return market.offers;
   }
 
-  function purchaseOffer(state, offerId, config) {
-    const offer = state.economy.market.offers.find((entry) => entry.offerId === offerId);
-    if (!offer || state.moneyWen < offer.price) return { ok: false, message: "现银不足，暂时买不起。" };
-    state.moneyWen -= offer.price;
-    if (offer.purchaseType === "asset") {
-      const template = config.assets[offer.assetTemplate];
-      if (template.type === "field") {
-        state.land += 1;
-        syncLandAsset(state, config);
-      } else {
-        state.economy.assetSequence += 1;
-        const instanceId = `${template.id}-${state.economy.calendar.monthsElapsed}-${state.economy.assetSequence}`;
-        state.assets[instanceId] = createAsset(template, instanceId);
+  function offerQuote(state, offer, config) {
+    const catalog=config.marketCatalog.find(item=>item.id===offer.catalogId);
+    if(offer.purchaseType==='asset')return window.AssetEngine.quote(state,offer.assetTemplate,offer.price??catalog?.price)?.cost??0;
+    return window.MoneyUtils.normalizeWen(offer.price);
+  }
+  function purchaseOffer(state, offerId, config, quantity=1, claimId=null) {
+    const market=state.economy.market;
+    const offer=market.offers.find(entry=>entry.offerId===offerId);
+    const catalog=config.marketCatalog.find(item=>item.id===offer?.catalogId);
+    if(!market.active||!offer||offer.expiresAt<=state.economy.calendar.monthsElapsed)return {ok:false,message:'这项机会已过期。'};
+    state.economy.purchaseClaims??=[];
+    if(claimId&&state.economy.purchaseClaims.includes(claimId))return {ok:false,message:'这次购买已经处理。'};
+    const stock=offer.stock??1;
+    if(!Number.isSafeInteger(quantity)||quantity<1||quantity>stock)return {ok:false,message:'数量不合法或库存不足。'};
+    if(catalog&&!marketItemAllowed(catalog,state,config))return {ok:false,message:'已达到持有上限。'};
+    if(offer.item){const d=window.ItemActions.definitionFor(offer.item);if((state.items[d.id]?.quantity??0)+quantity>(d.maxQuantity??99))return {ok:false,message:'持有数量将超过上限。'};}
+    if(['asset','upgrade','unique','investment'].includes(offer.purchaseType)&&quantity!==1)return {ok:false,message:'这类机会每次只能购买一份。'};
+    const unit=offerQuote(state,offer,config),total=unit*quantity;
+    if(!Number.isSafeInteger(total)||total<=0||state.moneyWen<total)return {ok:false,message:'现银不足。'};
+    if(offer.purchaseType==='asset'){
+      const result=window.AssetEngine.purchase(state,offer.assetTemplate,offer.price??catalog?.price,false,false,unit);if(!result.ok)return result;
+    }else{
+      state.moneyWen-=total;
+      if(offer.item)window.ItemActions.addItem(state,{...offer.item,purchasePrice:unit},quantity);
+      if(offer.resource)state.grain+=(offer.resource.grain??0)*quantity;
+      if(offer.purchaseType==='upgrade'){const level=(state.economy.upgrades[offer.upgradeId]??0)+1;state.economy.upgrades[offer.upgradeId]=level;state.items[offer.upgradeId]={id:offer.upgradeId,label:offer.levelNames[level],level,quantity:1};}
+      if(offer.purchaseType==='investment'){
+        const startedMonth=state.economy.calendar.monthsElapsed;
+        state.economy.investmentSequence??=state.economy.pendingInvestments.length;
+        let investmentId;
+        do{investmentId=`investment:${offer.offerId}:${++state.economy.investmentSequence}`;}while(state.economy.pendingInvestments.some(entry=>entry.id===investmentId));
+        state.economy.pendingInvestments.push({id:investmentId,offerId:offer.offerId,startedMonth,dueMonth:startedMonth+offer.returnAfterMonths,label:offer.name,investedWen:total,returnWen:Math.round(offer.returnMoney*1000),resolved:false,history:[{id:`${investmentId}:invested`,month:startedMonth,text:`投入${window.MoneyUtils.formatWen(total)}，约${offer.returnAfterMonths}个月后结算。`}]});
       }
-    } else if (["consumable", "durable", "unique"].includes(offer.purchaseType) && offer.item) {
-      if (window.ItemActions) window.ItemActions.addItem(state, { ...offer.item, purchasePrice: offer.price }, 1);
-      else {
-        const owned = state.items[offer.item.id];
-        state.items[offer.item.id] = { ...offer.item, purchasePrice: offer.price, acquiredYear: owned?.acquiredYear ?? state.demoYear, quantity: (owned?.quantity ?? 0) + 1 };
-      }
-      if (offer.item.id === "drought-seeds") state.flags["drought-seeds"] = true;
-      if (offer.item.id === "medicine-stock") state.flags["medicine-stock"] = true;
-    } else if (offer.purchaseType === "consumable" && offer.resource) {
-      state.grain += offer.resource.grain ?? 0;
-    } else if (offer.purchaseType === "upgrade") {
-      const level = (state.economy.upgrades[offer.upgradeId] ?? 0) + 1;
-      state.economy.upgrades[offer.upgradeId] = level;
-      state.items[offer.upgradeId] = { id: offer.upgradeId, label: offer.levelNames[level], level, important: level >= offer.maxLevel };
-    } else if (offer.purchaseType === "investment") {
-      state.economy.pendingInvestments.push({ id: `${offer.catalogId}:${state.economy.calendar.monthsElapsed}`, dueMonth: state.economy.calendar.monthsElapsed + offer.returnAfterMonths, label: offer.name, returnWen: offer.returnMoney * 1000, resolved: false });
+      syncMoney(state);recordLedger(state,{type:'purchase',year:state.demoYear,month:state.economy.calendar.month,absoluteMonth:state.economy.calendar.monthsElapsed,label:`购入${offer.name} ×${quantity}`,lines:[{label:offer.name,amount:-total}],income:0,expense:total,net:-total});
     }
-    syncMoney(state);
-    state.economy.market.offers = state.economy.market.offers.filter((entry) => entry.offerId !== offerId);
-    recordLedger(state, { type: "purchase", year: state.demoYear, month: state.economy.calendar.month, label: `购入${offer.name}`, lines: [{ label: offer.name, amount: -offer.price }], income: 0, expense: offer.price, net: -offer.price });
-    return { ok: true, message: `已购入：${offer.name}` };
+    offer.stock=stock-quantity;
+    if(claimId)state.economy.purchaseClaims.push(claimId);
+    if(offer.item?.id==='drought-seeds')state.flags['drought-seeds']=true;
+    if(offer.item?.id==='medicine-stock')state.flags['medicine-stock']=true;
+    return {ok:true,message:`已购入${offer.name} ×${quantity}，支付${window.MoneyUtils.formatWen(total)}。`};
   }
 
   function prepareForRumor(state, rumorId, preparationId, config) {
@@ -426,14 +476,20 @@
 
   function resolveInvestments(state) {
     const elapsed = state.economy.calendar.monthsElapsed;
+    let received=0;
     state.economy.pendingInvestments.forEach((investment) => {
       if (investment.resolved || investment.dueMonth > elapsed) return;
-      state.moneyWen += investment.returnWen;
+      state.moneyWen = window.MoneyUtils.clampWen(state.moneyWen + investment.returnWen);
       syncMoney(state);
       investment.resolved = true;
+      investment.settledMonth=elapsed;
+      investment.receiptId??=`investment-return:${investment.id}`;
+      (investment.history??=[]).push({id:investment.receiptId,month:elapsed,text:`到期收回${window.MoneyUtils.formatWen(investment.returnWen)}。`});
+      received+=investment.returnWen;
       recordLedger(state, { type: "investment", year: state.demoYear, month: state.economy.calendar.month, absoluteMonth: elapsed, label: `${investment.label}回款`, lines: [{ label: "投资回款", amount: investment.returnWen }], income: investment.returnWen, expense: 0, net: investment.returnWen });
       state.economy.notices.push(`${investment.label}已经结算回款。`);
     });
+    return received;
   }
 
   function visibleRumors(state) {
@@ -514,6 +570,7 @@
     if (cured) {
       member.disease = null;
       member.status = "康健";
+      member.healthState = "康健";
       state.economy.notices.push(`${member.name}的${diseaseName}已经痊愈。`);
     } else {
       member.status = "患病";
@@ -534,10 +591,10 @@
   }
 
   window.EconomyEngine = {
-    initializeEconomy, createMember, calculateMemberIncome, calculateHouseholdExpenses,
+    initializeEconomy, createMember, createAsset, calculateMemberIncome, calculateHouseholdExpenses,
     calculateAssetIncome, getDiseaseImpact, calculateMonthlySettlement, advanceMonths,
-    recordLedger, refreshMarket, purchaseOffer, prepareForRumor, resolveRepair,
+    recordLedger, refreshMarket, availableMarketOffers, purchaseOffer, offerQuote, prepareForRumor, resolveRepair,
     startDisease, treatDisease, requestExtraFunds, syncMoney, syncLandAsset,
-    visibleRumors, rumorText,
+    visibleRumors, rumorText, memberHealthLabel,
   };
 })();

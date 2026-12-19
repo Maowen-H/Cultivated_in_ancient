@@ -76,7 +76,7 @@
       if (rule.kind === "current-plus") stageGoal.targets[stat] = (state[stat] ?? 0) + rule.amount;
       if (rule.kind === "money-multiplier") {
         const multiplier = rule.min + random() * (rule.max - rule.min);
-        stageGoal.targets[stat] = Number(Math.max((state[stat] ?? 0) + 1, (state[stat] ?? 0) * multiplier).toFixed(2));
+        stageGoal.targets[stat] = window.MoneyUtils.normalizeLiang(Math.max((state[stat] ?? 0) + 1, (state[stat] ?? 0) * multiplier));
         stageGoal.targetMultiplier = Number(multiplier.toFixed(2));
       }
       stageGoal.peaks[stat] = state[stat] ?? 0;

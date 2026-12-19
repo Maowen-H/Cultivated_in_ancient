@@ -14,11 +14,7 @@
   const hasAssetType = (state, type) => Object.values(state.assets ?? {}).some((asset) => asset.type === type || asset.templateId === type);
 
   function currentLifeStage(state) {
-    if (state.age < 25) return "youth";
-    if (state.age >= 60) return "laterLife";
-    if (Object.values(state.householdMembers ?? {}).some((member) => ["partner", "minorChild", "adultChild"].includes(member.roleType))) return "family";
-    if (Object.keys(state.assets ?? {}).length >= 4) return "expansion";
-    return "family";
+    return window.LifeStage?.getLifeStage(state.age) ?? (state.age <= 21 ? "youth" : "establishment");
   }
 
   function recordFor(state, eventId) {
@@ -32,21 +28,42 @@
   function conditionsPass(event, state, context, engine) {
     const record = recordFor(state, event.id);
     const month = nowMonth(state);
-    if (state.age < event.minAge || state.age > event.maxAge) return false;
+    if (Number.isFinite(event.minAge) && state.age < event.minAge) return false;
+    if (Number.isFinite(event.maxAge) && state.age > event.maxAge) return false;
+    if (Number.isFinite(event.minMonth) && month < event.minMonth) return false;
     const lifeStage = currentLifeStage(state);
-    if (!(event.lifeStage ?? ["youth"]).includes(lifeStage)) return false;
+    if (event.lifeStage && !event.lifeStage.includes(lifeStage)) return false;
     if (event.requiredOrigin && !event.requiredOrigin.includes(context.identityKey)) return false;
     if (event.requiredFamily && !event.requiredFamily.includes(state.familyId)) return false;
     if ((event.requiredFlags ?? []).some((flag) => !state.flags[flag])) return false;
     if ((event.excludedFlags ?? []).some((flag) => state.flags[flag])) return false;
     if ((event.requiredAssets ?? []).some((type) => !hasAssetType(state, type))) return false;
+    if (event.requiredAssetAny?.length && !event.requiredAssetAny.some((type) => hasAssetType(state, type))) return false;
+    if ((event.excludedAssets ?? []).some((type) => hasAssetType(state, type))) return false;
+    if (Number.isFinite(event.requiredMoney) && (state.moneyWen ?? 0) < event.requiredMoney) return false;
+    if (Object.entries(event.requiredAbilities ?? {}).some(([ability, minimum]) => (state[ability] ?? 0) < minimum)) return false;
+    if (event.requiredRelationshipStage) {
+      const stages = Array.isArray(event.requiredRelationshipStage) ? event.requiredRelationshipStage : [event.requiredRelationshipStage];
+      if (!Object.values(state.relationships ?? {}).some((relation) => stages.includes(relation.relationStage))) return false;
+    }
+    if (event.requiredFamilyState && !window.EstablishmentEngine?.familyStateMatches(state, event.requiredFamilyState)) return false;
+    if(event.id==="est-old-friend-cooperation" && !window.SocialEngine?.knownPeople(state)?.some(({person,relation})=>person.id!==state.spouseId&&!["陌生","对手","仇怨"].includes(relation.relationStage)))return false;
+    if (event.actorScope && !window.FamilyLife?.eligibleActors(state, event).length) return false;
+    if (event.id?.startsWith("est-spouse-") || event.id === "est-anniversary") {
+      const spouseEventsThisYear = (state.eventSchedule?.history ?? []).filter((entry) => entry.age === state.age && (entry.eventId?.startsWith("est-spouse-") || entry.eventId === "est-anniversary")).length;
+      if (spouseEventsThisYear >= 2) return false;
+    }
+    if (event.chainProgress && Object.entries(event.chainProgress).some(([chainId, step]) => (state.eventChains?.[chainId]?.step ?? state.chainProgress?.[chainId] ?? 0) < step)) return false;
+    if (event.unresolvedEventBlock && Object.values(state.eventSchedule?.records ?? {}).some((entry) => entry.resolved === false)) return false;
     const worldStates = state.economy?.rumors.filter((rumor) => rumor.revealed && rumor.severity !== "false").map((rumor) => rumor.id) ?? [];
     if ((event.requiredWorldStates ?? []).some((worldState) => !worldStates.includes(worldState))) return false;
     if ((event.excludedWorldStates ?? []).some((worldState) => worldStates.includes(worldState))) return false;
     if (!engine.meetsConditions({ relations: event.requiredRelations }, state, context)) return false;
     if (record.closed || month < record.cooldownUntil) return false;
     if (!event.repeatable && record.count > 0) return false;
-    const occurrenceLimit = lifeStage === "youth" ? event.demoMaxOccurrences : event.lifetimeMaxOccurrences;
+    const occurrenceLimit = lifeStage === "youth"
+      ? (event.demoMaxOccurrences ?? event.maxOccurrencesPerRun ?? event.maxOccurrences ?? Infinity)
+      : (event.maxOccurrencesPerRun ?? event.maxOccurrences ?? event.lifetimeMaxOccurrences ?? Infinity);
     if (record.count >= occurrenceLimit) return false;
     if (event.tags.includes("疾病") && state.householdMembers?.protagonist?.disease) return false;
     return true;
@@ -64,6 +81,16 @@
     let weight = event.baseWeight;
     const focus = state.annualFocus;
     weight *= event.focusWeightModifiers?.[focus] ?? 1;
+    weight *= event.annualFocusWeights?.[focus] ?? 1;
+    weight *= event.lifeStageWeights?.[currentLifeStage(state)] ?? 1;
+    const activeGoalId = state.secondStageGoal?.id ?? state.stageGoal?.id;
+    weight *= event.longTermGoalWeights?.[activeGoalId] ?? 1;
+    if (currentLifeStage(state) === "establishment") {
+      const tendencyTags = { study: ["求学"], business: ["经商", "投资"], farming: ["务农", "天气"], social: ["人物", "人情"], family: ["家庭"], stability: ["家庭", "生活"] };
+      const recent = (state.hiddenTendencies ?? []).filter((entry) => nowMonth(state) - entry.month < 48);
+      const matches = recent.filter((entry) => tendencyTags[entry.key]?.some((tag) => event.tags.includes(tag))).length;
+      weight *= 1 + Math.min(0.7, matches * 0.08);
+    }
     const focusTags = config.focusTags[focus] ?? [];
     if (guaranteedFocus && !event.tags.some((tag) => focusTags.includes(tag))) return 0;
     if (state.eventSchedule.recentPrimaryTags.at(-1) === event.primaryTag) weight *= 0.04;
@@ -82,6 +109,9 @@
     if (event.tags.includes("务农") && state.farming >= 20) weight *= 1.15;
     if (event.tags.includes("经商") && state.commerce >= 20) weight *= 1.15;
     if (event.tags.includes("人情") && state.charm >= 20) weight *= 1.12;
+    if (state.flags?.["title:merchant-repute"] && event.tags.includes("经商")) weight *= 1.12;
+    if (state.flags?.["title:broad-fields"] && event.tags.includes("务农")) weight *= 1.12;
+    if (state.flags?.["title:house-of-friends"] && event.tags.includes("人物")) weight *= 1.12;
     if (event.tags.includes("经商") && state.economy?.rumors?.some((rumor) => rumor.tags?.includes("商路") && !rumor.revealed)) weight *= 1.3;
     if (state.annualFocus === "rest" && event.tags.some((tag) => ["风险", "投资", "经商"].includes(tag))) weight *= 0.45;
     if (state.householdMembers?.protagonist?.disease && event.tags.some((tag) => ["家庭", "疾病"].includes(tag))) weight *= 1.7;
@@ -101,12 +131,18 @@
   }
 
   function chooseParticipant(state, config, random) {
-    const known = Object.values(state.relationships)
-      .filter((relation) => relation.sharedEvents.length || relation.value !== 0)
-      .map((relation) => window.CHARACTER_DATA[relation.characterId]?.name)
-      .filter(Boolean);
-    const pool = known.length ? known : config.genericPeople;
-    return pool[Math.floor(random() * pool.length)];
+    const known = window.SocialEngine?.knownPeople(state).map(({ person, relation }) => ({ name: person.name, id: person.id, value: relation.value ?? 0 })) ?? [];
+    const recent = (state.eventSchedule?.history ?? []).slice(-2).map((entry) => entry.participant).filter(Boolean);
+    const filtered = known.filter((person) => !recent.includes(person.name));
+    const pool = filtered.length ? filtered : known;
+    if (pool.length) {
+      const picked = weightedPick(pool, (person) => {
+        const recentGifts = (state.giftHistory ?? []).filter((gift) => gift.personId === person.id && nowMonth(state) - gift.month < 24).length;
+        return 1 + Math.max(0, person.value) * 0.08 + Math.min(1, recentGifts * 0.3);
+      }, random);
+      return picked.name;
+    }
+    return config.genericPeople[Math.floor(random() * config.genericPeople.length)];
   }
 
   function chooseVariant(event, state, random) {
@@ -122,7 +158,7 @@
   function scaleEffects(effects = {}, state, config) {
     const stage = config.lifeStageMoneyScale.find((entry) => state.age >= entry.minAge && state.age <= entry.maxAge) ?? config.lifeStageMoneyScale[0];
     const cloned = JSON.parse(JSON.stringify(effects));
-    if (cloned.stats?.money) cloned.stats.money = Math.round(cloned.stats.money * stage.multiplier * 10) / 10;
+    if (cloned.stats?.money) cloned.stats.money = window.MoneyUtils.normalizeLiang(cloned.stats.money * stage.multiplier, 1);
     return cloned;
   }
 
@@ -130,23 +166,63 @@
     const variant = chooseVariant(event, state, random);
     const participant = chooseParticipant(state, config, random);
     const fill = (text) => text.replaceAll("{person}", participant);
-    return {
+    const participantId = window.SocialEngine?.findPersonIdByName(state, participant) ?? null;
+    const rememberedGift = (state.giftHistory ?? []).find((entry) => entry.personId === participantId && nowMonth(state) - entry.month < 24);
+    const memoryPrefix = rememberedGift && event.tags.includes("人物") && random() < 0.35
+      ? `${participant}还记得你送过的${window.ItemActions?.definitionFor(rememberedGift.itemId).name ?? "礼物"}。` : "";
+    const prepared = {
       ...event,
       displayMode: event.displayMode ?? "inline",
       title: variant.title ?? event.title,
-      description: fill(variant.description),
-      options: event.choices.map((choice) => ({
+      description: memoryPrefix + fill(variant.description),
+      variantFacts: { goods: variant.goods ?? null },
+      options: event.choices.map((baseChoice) => {
+        const choice={...baseChoice,...(variant.choiceOverrides?.[baseChoice.id]??{})};
+        return ({
         ...choice,
         effects: scaleEffects(choice.effects, state, config),
         conditions: choice.conditions ?? {},
         schedulerAllowed: !choice.focusOnly || choice.focusOnly.includes(state.annualFocus),
-      })),
+      });}),
       schedulerMeta: {
         type: "general", variantId: variant.id, participant,
-        participantId: window.SocialEngine?.findPersonIdByName(state, participant) ?? null,
+        participantId,
         primaryTag: event.primaryTag,
       },
     };
+    if (event.id === "est-courtship-confirm") {
+      const candidate = window.EstablishmentEngine.courtshipCandidate(state);
+      if (!candidate) return null;
+      prepared.personProfileId = candidate.person.id;
+      prepared.description = `${candidate.person.name}与你谈起往后的生活。${prepared.description}`;
+      prepared.options = prepared.options.map((choice) => ({ ...choice, specialAction: choice.specialAction
+        ? { ...choice.specialAction, personId: candidate.person.id } : undefined }));
+    }
+    if (event.id === "est-wedding-plans") {
+      const personId = state.familyState?.engagementPersonId;
+      if (!state.socialPeople?.[personId]) return null;
+      prepared.personProfileId = personId;
+      prepared.description = `${state.socialPeople[personId].name}与你商量婚期。${prepared.description}`;
+    }
+    if(event.id==="est-first-business"&&variant.id.endsWith("v2")){
+      const terms={"business-buy":["接手小作坊（38两）",38000],"business-partner":["与匠人合伙（16两）",16000],"business-lease":["先短租作坊（7两）",7000]};
+      prepared.options=prepared.options.map(choice=>{
+        const term=terms[choice.id];
+        if(!term)return choice;
+        return {...choice,label:term[0],conditions:{...choice.conditions,minStats:{...(choice.conditions?.minStats??{}),money:term[1]/1000}},specialAction:{...choice.specialAction,templateId:"workshop",costWen:term[1]},result:choice.result.replaceAll("铺面","作坊").replaceAll("小铺","作坊")};
+      });
+    }
+    if(event.id==="est-old-friend-cooperation"){
+      const friend=window.SocialEngine?.knownPeople(state)?.find(({person,relation})=>person.id!==state.spouseId&&!["陌生","对手","仇怨"].includes(relation.relationStage));
+      if(!friend)return null;
+      prepared.personProfileId=friend.person.id;
+      prepared.schedulerMeta.participant=friend.person.name;
+      prepared.schedulerMeta.participantId=friend.person.id;
+      prepared.description=`${friend.person.name}（${friend.person.occupation??"旧识"}）带来一桩合作。${prepared.description}`;
+      prepared.options=prepared.options.map(choice=>({...choice,result:choice.result.replaceAll("你们",`你与${friend.person.name}`),
+        specialAction:choice.id==="friend-coop"?{type:"social-relation",personId:friend.person.id,delta:1,memory:`你与${friend.person.name}曾小规模合作`}:choice.id==="friend-talk"?{type:"social-relation",personId:friend.person.id,delta:1,memory:`你与${friend.person.name}叙旧并问清近况`}:choice.specialAction}));
+    }
+    return event.actorScope ? window.FamilyLife.attachActors(state, prepared) : prepared;
   }
 
   function selectGeneral(pool, state, context, engine, config, { guaranteedFocus = false, random = Math.random } = {}) {
@@ -250,15 +326,21 @@
       record.followUpDelay = event.followUpDelay ?? 0;
       record.resolved = record.currentBeat >= record.maxBeats || !(option.followUpEvents?.length);
       record.cooldownUntil = nowMonth(state) + event.cooldownMonths;
-      const occurrenceLimit = currentLifeStage(state) === "youth" ? event.demoMaxOccurrences : event.lifetimeMaxOccurrences;
+      const occurrenceLimit = currentLifeStage(state) === "youth"
+        ? (event.demoMaxOccurrences ?? event.maxOccurrences ?? Infinity)
+        : (event.maxOccurrences ?? event.lifetimeMaxOccurrences ?? Infinity);
       if (!event.repeatable || record.count >= occurrenceLimit) record.closed = true;
       state.eventSchedule.records[event.id] = record;
       (option.delayedConsequences ?? []).forEach((consequence) => {
         state.eventSchedule.pendingConsequences.push({
           id: `${event.id}:${option.id}:${record.count}`,
           dueMonth: nowMonth(state) + consequence.afterMonths,
-          sourceEventId: event.id, text: consequence.text,
-          effects: consequence.effects, resolved: false,
+          sourceEventId: event.id, sourceChoiceId: option.id,
+          participantId: meta.participantId ?? null,
+          createdMonth: nowMonth(state), facts: consequence.facts ?? {},
+          requiredAssetId: consequence.requiredAssetId ?? null,
+          text: consequence.text, effects: consequence.effects,
+          status: "pending", resolved: false, resolvedMonth: null, closedReason: null,
         });
       });
       applyAssetEffects(state, option.assetEffects);
@@ -275,8 +357,19 @@
     const notices = [];
     state.eventSchedule.pendingConsequences.forEach((entry) => {
       if (entry.resolved || entry.dueMonth > nowMonth(state)) return;
+      if(entry.requiredAssetId && !state.assets?.[entry.requiredAssetId]){
+        entry.resolved=true;entry.status="closed";entry.closedReason="相关家业已不在";entry.resolvedMonth=nowMonth(state);
+        notices.push(`先前的${entry.text??"约定"}因相关家业已不在而结束。`);
+        return;
+      }
+      if(entry.participantId && !state.householdMembers?.[entry.participantId] && !state.socialPeople?.[entry.participantId] && !window.CHARACTER_DATA?.[entry.participantId]){
+        entry.resolved=true;entry.status="closed";entry.closedReason="相关人物已离开";entry.resolvedMonth=nowMonth(state);
+        notices.push(`先前的一项人物约定因对方已离开而结束。`);
+        return;
+      }
       const feedback = engine.applyEffects(state, entry.effects, characterData);
       entry.resolved = true;
+      entry.status="resolved";entry.resolvedMonth=nowMonth(state);
       notices.push(entry.text, ...feedback.notices);
       state.eventSchedule.history.push({ eventId: entry.sourceEventId, type: "consequence", month: nowMonth(state), text: entry.text });
     });

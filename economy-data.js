@@ -1,13 +1,44 @@
 window.ECONOMY_CONFIG = {
+  development: {
+    purchaseMultipliers: [1, 1.25, 1.55, 1.9], extraAssetIncrement: 0.35,
+    holdingLimits:{field:20,rental:4,shop:4,workshop:3,warehouse:3},
+    levels: [{months:0,income:1},{months:18,income:1.3},{months:42,income:1.7},{months:72,income:2.2}],
+    abilityGrowthCap:0.35, managerGrowthBonus:0.15,
+    stageNames:{field:['初整田畦','灌溉渐稳','地力充实','良田丰产'],shop:['初开张','经营稳定','熟客盈门','口碑远扬'],workshop:['初接订单','工艺渐熟','订单稳定','匠作有名'],rental:['初次招租','租住稳定','维护周全','口碑小院']},
+    housing:{
+      upgradeDurationMs:180000, expansionDurationMs:600000,
+      order:['bare','renovated','courtyard','garden','mansion'],
+      types:{
+        bare:{name:'简陋毛坯',maxLevel:3,capacity:3,maintenance:50,lifeRelief:0,reliefPerLevel:5,upgradeCosts:[1800,2800],expandCost:5000,requiredReputation:0,facilities:['遮风屋顶','加固门窗','防潮地面']},
+        renovated:{name:'整修小院',maxLevel:5,capacity:5,maintenance:60,lifeRelief:20,reliefPerLevel:5,upgradeCosts:[3500,4500,5500,6500],expandCost:22000,requiredReputation:0,facilities:['排水沟','整洁灶间','读书角','收纳厢房','修葺院墙']},
+        courtyard:{name:'四进院落',maxLevel:7,capacity:7,maintenance:85,lifeRelief:50,reliefPerLevel:10,upgradeCosts:[9000,11000,13000,15000,17000,19000],expandCost:80000,requiredReputation:20,facilities:['前院会客','独立书房','通风后院','宽敞起居','庭中水井','完善排水','整修廊道']},
+        garden:{name:'园林大宅',maxLevel:9,capacity:12,maintenance:150,lifeRelief:120,reliefPerLevel:8,upgradeCosts:[26000,30000,34000,38000,42000,46000,50000,54000],expandCost:180000,requiredReputation:45,facilities:['园中步道','花木庭院','分区起居','客房','静读轩','储物楼','庭中水景','夏日廊亭','整修园门']},
+        mansion:{name:'华贵府邸',maxLevel:10,capacity:18,maintenance:220,lifeRelief:190,reliefPerLevel:5,upgradeCosts:[70000,80000,90000,100000,110000,120000,130000,140000,150000],expandCost:null,requiredReputation:null,facilities:['宽阔正厅','独立客院','藏书楼','花厅','宽敞厨院','完善水路','修葺园景','长辈居所','家宴厅','整修宅门']},
+      },
+      legacyLevels:{1:{typeId:'bare',level:1},2:{typeId:'renovated',level:3},3:{typeId:'courtyard',level:3},4:{typeId:'garden',level:1},5:{typeId:'mansion',level:1}},
+    },
+    marketStock:{consumable:6,durable:3,unique:1,upgrade:1,investment:1,asset:1},
+    cashMilestones:[5000,20000,60000,150000], assetMilestones:[30000,100000,250000],
+    diseaseCooldownMonths:8,
+    careerIncome:{'private-tutor':950,'bookkeeper':1000,'shop-manager':1250,'estate-steward':950,'craftsperson':900,'local-clerk':1100,'teaching-assistant':1050,'community-notable':800},
+    wealthRewards:{daily:900,skill:2600,partial:700,friend:2200,rare:12000,orderMonthly:100}
+  },
+  longProjects: {
+    supply: { durationMonths:12, deliveryIntervalMonths:3, deliveryCostWen:100, deliveryPaymentWen:400, latePaymentChance:0.18 },
+    partnership: { durationMonths:24, normalNoticeMonths:[6,12] },
+    tradeRoute: { preparationDelayMonths:2, travelDelayMonths:2, returnDelayMonths:2,
+      optionalPreparationCostWen:1000, normalProfitWen:1600, smallLossWen:900, rareLossWen:2600,
+      rareLossChance:0.04, baseLossChance:0.25, findItemChance:0.16, meetPersonChance:0.12 },
+  },
   currency: { wenPerLiang: 1000, liangPrecision: 2, label: "文" },
   monthly: {
     protagonistIncome: 500,
     capableAdultIncome: 500,
-    adultExpense: 300,
-    minorExpense: 240,
+    adultExpense: 260,
+    minorExpense: 180,
     elderExpense: 360,
     otherExpense: 300,
-    houseMaintenance: 80,
+    houseMaintenance: 50,
   },
   memberRoles: {
     protagonist: { relation: "主角", laborCapable: true, isMinor: false, occupation: "家庭营生" },
@@ -40,7 +71,7 @@ window.ECONOMY_CONFIG = {
   assets: {
     home: {
       id: "home", name: "自住房屋", type: "house", purchasePrice: 0,
-      baseIncome: 0, maintenance: 80, incomeCycle: "monthly", sellable: false,
+      baseIncome: 0, maintenance: 50, incomeCycle: "monthly", sellable: false,
       risks: ["roof-leak", "storm"],
     },
     field: {
@@ -68,13 +99,17 @@ window.ECONOMY_CONFIG = {
       baseIncome: 0, maintenance: 90, incomeCycle: "none", sellable: true,
       risks: ["damp"], benefit: "降低储粮和囤货损失",
     },
+    routeRight: {
+      id: "route-right", name: "商路合伙权益", type: "route", purchasePrice: 6000,
+      baseIncome: 0, maintenance: 0, incomeCycle: "none", sellable: false, risks: ["route-delay"],
+    },
   },
   marketCatalog: [
-    { id: "seed-pack", name: "耐旱种子", purchaseType: "consumable", price: 2200, keepMonths: 5, baseWeight: 20, tags: ["farming", "rumor"], item: { id: "drought-seeds", label: "耐旱种子", important: true } },
+    { id: "seed-pack", name: "耐旱种子", purchaseType: "consumable", price: 900, keepMonths: 5, baseWeight: 20, tags: ["farming", "rumor"], item: { id: "drought-seeds", label: "耐旱种子", important: true } },
     { id: "grain-sack", name: "十袋陈粮", purchaseType: "consumable", price: 1800, keepMonths: 3, baseWeight: 24, tags: ["farming", "rumor"], resource: { grain: 6 } },
-    { id: "herbs", name: "常用药材", purchaseType: "consumable", price: 900, keepMonths: 4, baseWeight: 24, tags: ["rest"], item: { id: "medicine-stock", label: "常用药材" } },
-    { id: "gift-box", name: "体面礼盒", purchaseType: "consumable", price: 1200, keepMonths: 3, baseWeight: 18, tags: ["community"], item: { id: "gift-box", label: "体面礼盒" } },
-    { id: "old-book", name: "一箱旧书", purchaseType: "durable", price: 1600, keepMonths: 4, baseWeight: 22, tags: ["learning"], maxQuantity: 4, item: { id: "old-books", label: "一箱旧书" } },
+    { id: "herbs", name: "常用药材", purchaseType: "consumable", price: 450, keepMonths: 4, baseWeight: 24, tags: ["rest"], item: { id: "medicine-stock", label: "常用药材" } },
+    { id: "gift-box", name: "体面礼盒", purchaseType: "consumable", price: 350, keepMonths: 3, baseWeight: 18, tags: ["community"], item: { id: "gift-box", label: "体面礼盒" } },
+    { id: "old-book", name: "一箱旧书", purchaseType: "durable", price: 800, keepMonths: 4, baseWeight: 22, tags: ["learning"], maxQuantity: 4, item: { id: "old-books", label: "一箱旧书" } },
     { id: "farm-tools", name: "结实农具", purchaseType: "durable", price: 2800, keepMonths: 6, baseWeight: 21, tags: ["farming"], maxQuantity: 3, item: { id: "farm-tools", label: "结实农具" } },
     { id: "bookcase-upgrade", name: "添置书架", purchaseType: "upgrade", price: 5000, keepMonths: 6, baseWeight: 14, tags: ["learning", "home"], upgradeId: "bookcase", maxLevel: 4, levelNames: ["无书架", "简陋书架", "木制书架", "藏书柜", "小型书房"] },
     { id: "special-seed", name: "异乡新作种", purchaseType: "unique", price: 4500, keepMonths: 5, baseWeight: 7, tags: ["farming", "rare"], item: { id: "special-crop-seeds", label: "异乡新作种", important: true } },

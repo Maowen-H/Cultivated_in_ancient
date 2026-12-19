@@ -124,13 +124,20 @@
     const feedback = { statChanges: {}, notices: [], important: false, danger: false };
 
     for (const [stat, change] of Object.entries(effects.stats ?? {})) {
+      if (stat === "money") {
+        const previousWen = Number.isFinite(state.moneyWen)
+          ? window.MoneyUtils.clampWen(state.moneyWen)
+          : window.MoneyUtils.clampWen(window.MoneyUtils.liangToWen(state.money ?? 0));
+        const requestedDeltaWen = window.MoneyUtils.liangToWen(change);
+        state.moneyWen = window.MoneyUtils.clampWen(previousWen + requestedDeltaWen);
+        state.money = window.MoneyUtils.wenToLiang(state.moneyWen);
+        feedback.statChanges.money = window.MoneyUtils.wenToLiang(state.moneyWen - previousWen);
+        continue;
+      }
       const previous = state[stat] ?? 0;
       const maximum = unboundedStats.has(stat) ? Number.POSITIVE_INFINITY : 100;
       const next = Math.max(0, Math.min(maximum, previous + change));
-      state[stat] = stat === "money"
-        ? Number(next.toFixed(window.ECONOMY_CONFIG?.currency?.liangPrecision ?? 2))
-        : next;
-      if (stat === "money" && Number.isFinite(state.moneyWen)) state.moneyWen = Math.round(state[stat] * 1000);
+      state[stat] = next;
       feedback.statChanges[stat] = state[stat] - previous;
     }
 
@@ -229,33 +236,59 @@
     return entries
       .map((entry) => {
         const current = entry.stat === "money"
-          ? Number(state[entry.stat] ?? 0).toFixed(window.ECONOMY_CONFIG?.currency?.liangPrecision ?? 2)
+          ? window.MoneyUtils.formatLiang(state[entry.stat] ?? 0)
           : state[entry.stat] ?? 0;
-        return `${statLabels[entry.stat] ?? entry.stat} ${current}/${state.stageGoal?.targets?.[entry.stat] ?? entry.target}${entry.unit ?? ""}`;
+        const rawTarget = state.stageGoal?.targets?.[entry.stat] ?? entry.target;
+        const target = entry.stat === "money" ? window.MoneyUtils.formatLiang(rawTarget) : rawTarget;
+        return `${statLabels[entry.stat] ?? entry.stat} ${current}/${target}${entry.unit ?? ""}`;
       })
       .join(" · ");
   }
 
   function formatGoalTitle(goal, state) {
     if (!goal.moneyGoal || !state.stageGoal?.targets?.money) return goal.title;
-    return goal.moneyGoal.titleTemplate.replace("{money}", state.stageGoal.targets.money);
+    return goal.moneyGoal.titleTemplate.replace("{money}", window.MoneyUtils.formatLiang(state.stageGoal.targets.money));
   }
 
   function serialize(state) {
-    return JSON.stringify(state);
+    return JSON.stringify(migrateState(state));
+  }
+
+  function deserialize(serializedState) {
+    return migrateState(JSON.parse(serializedState));
   }
 
   function migrateState(state) {
     if (!state || typeof state !== "object") return state;
-    state.stateVersion = 2;
+    state.stateVersion = 4;
+    state.saveVersion = Math.max(2, Number(state.saveVersion) || 0);
     state.farming = Number.isFinite(state.farming) ? state.farming : 0;
     state.baseAbilities = { farming: state.baseAbilities?.farming ?? Math.min(8, Math.max(3, state.farming || 3)), ...(state.baseAbilities ?? {}) };
     state.childhoodBonus = { farming: state.childhoodBonus?.farming ?? 0, ...(state.childhoodBonus ?? {}) };
-    state.avatarId = state.avatarId ?? state.avatar?.id ?? null;
+    window.AvatarSystem?.repairAvatarState(state);
+    state.moneyWen = Number.isFinite(state.moneyWen)
+      ? window.MoneyUtils.clampWen(state.moneyWen)
+      : window.MoneyUtils.clampWen(window.MoneyUtils.liangToWen(state.money ?? 0));
+    state.money = window.MoneyUtils.wenToLiang(state.moneyWen);
     state.childhoodKeyExperiences = state.childhoodKeyExperiences ?? [];
     state.childhoodPotential = state.childhoodPotential ?? null;
     state.annualGoal = state.annualGoal ?? null;
     state.annualGoalHistory = state.annualGoalHistory ?? [];
+    state.currentLifeStage = state.currentLifeStage ?? window.LifeStage?.getLifeStage(state.age) ?? (state.age <= 21 ? "youth" : "establishment");
+    state.secondStageGoal = state.secondStageGoal ?? null;
+    state.spouseId = state.spouseId ?? null;
+    state.childIds = Array.isArray(state.childIds) ? state.childIds : [];
+    state.householdMemberIds = Array.isArray(state.householdMemberIds) ? state.householdMemberIds : Object.keys(state.householdMembers ?? {});
+    state.marriageMonth = Number.isFinite(state.marriageMonth) ? state.marriageMonth : null;
+    state.familyEvents = Array.isArray(state.familyEvents) ? state.familyEvents : [];
+    state.expandedAssets = state.expandedAssets ?? {};
+    state.stage35Summary = state.stage35Summary ?? null;
+    state.eventChains = state.eventChains ?? {};
+    if (!state.identityKey && state.identity) {
+      state.identityKey = Object.entries(window.IDENTITY_DATA ?? {}).find(([, identity]) => identity.name === state.identity)?.[0] ?? null;
+    }
+    window.EstablishmentEngine?.migrateState(state);
+    window.LongProjectEngine?.migrate(state);
     return state;
   }
 
@@ -271,6 +304,7 @@
     formatGoalProgress,
     formatGoalTitle,
     migrateState,
+    deserialize,
     serialize,
   };
 })();

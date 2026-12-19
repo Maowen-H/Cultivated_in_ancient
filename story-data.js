@@ -231,7 +231,7 @@ window.DEMO_STORY_DATA = {
           label: "以本年事务繁忙为由，请他再等一等",
           result: "沈砚没有争辩，只把话咽了回去。人情仍在，彼此之间却多了一层冷意。",
           effects: {
-            stats: { money: 4 },
+            stats: {},
             addFlags: ["shen-resentment"],
             relations: [{ characterId: "shen-yan", delta: -3, oweFavor: true, addResentments: ["拖欠春耕人情"], addSharedEvents: ["spring-study-favor"] }],
             chainProgress: { "spring-and-study": 2 },
