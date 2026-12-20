@@ -60,7 +60,7 @@
       ],
       choices: [
         { id: "lend-free", label: "免费借出", result: "你没有计较眼前得失，这份情被对方记了下来。", effects: { stats: { reputation: 2, grain: -1 }, addFlags: ["neighbor-favor-earned"] }, delayedConsequences: [{ afterMonths: 10, text: "曾受你帮助的邻里送来一份回礼。", effects: { stats: { money: 2 } } }] },
-        { id: "lend-fee", label: "收取少量费用", result: "双方把话说清，东西借出，你也得到一点补偿。", effects: { stats: { money: 2, reputation: -1 } } },
+        { id: "lend-fee", label: "收取少量费用", result: "双方把话说清，东西借出，你也得到一点补偿。", effects: { stats: { money: 2 } } },
         { id: "exchange-help", label: "请对方日后来帮一次忙", result: "你们立下口头约定，把借物变成一次互助。", effects: { addFlags: ["neighbor-help-promised"], stats: { connections: 1 } } },
         { id: "refuse-borrow", label: "婉言拒绝", result: "东西保住了，邻里间却显得生分一些。", effects: { stats: { charm: -1 } } },
       ],
@@ -112,7 +112,7 @@
         { id: "warm-welcome", label: "热情接待（2 两）", conditions: { minStats: { money: 2 } }, result: "你备下饭食和干净房间，来客临走前也留下了有用消息。", effects: { stats: { money: -2, reputation: 2, connections: 1 }, addFlags: ["guest-shared-news"] } },
         { id: "simple-welcome", label: "普通招待", result: "招待不算铺张，礼数却没有缺。", effects: { stats: { charm: 1 } } },
         { id: "ask-purpose", label: "先询问来意", result: "你谨慎问清对方身份，避开了不必要的麻烦。", effects: { stats: { intellect: 1 }, addFlags: ["verified-guest"] } },
-        { id: "decline-guest", label: "婉言拒绝", result: "来客另寻住处，你也没有把未知麻烦带回家。", effects: { stats: { reputation: -1 } } },
+        { id: "decline-guest", label: "婉言拒绝", result: "来客另寻住处，你也没有把未知麻烦带回家。", effects: {} },
       ],
     }),
     event({
@@ -193,7 +193,7 @@
       choices: [
         { id: "find-owner", label: "寻找失主", result: "你费了一番周折找到线索，失主没有让你空手而归。", effects: { stats: { money: 2, reputation: 3 }, addFlags: ["returned-found-property"] }, delayedConsequences: [{ afterMonths: 12, text: "曾找回失物的人给你介绍了一条新门路。", effects: { stats: { connections: 1 } } }], specialAction: { type: "social-found-property", resolution: "returned" } },
         { id: "hold-property", label: "暂时保管并等候消息", result: "你把东西封存起来，决定先看看是否有人寻找。", effects: { addItems: [{ id: "unclaimed-property", label: "待认领失物" }] }, specialAction: { type: "social-found-property", resolution: "held" } },
-        { id: "keep-property", label: "据为己有", result: "你得到一笔意外之财，也要承担日后被认出的风险。", effects: { stats: { money: 8, reputation: -2 }, addFlags: ["kept-found-property"] }, specialAction: { type: "social-found-property", resolution: "kept" } },
+        { id: "keep-property", label: "据为己有", result: "你把失物据为己有，失主当场认出并向乡邻说明了此事。", effects: { stats: { money: 8, reputation: -2 }, addFlags: ["kept-found-property"] }, specialAction: { type: "social-found-property", resolution: "kept" } },
         { id: "trusted-handler", label: "交给可信人物处理", conditions: { relations: { "shen-yan": { min: 2 } } }, result: "你与沈砚共同查验出处，避开了贸然处置的风险。", effects: { stats: { intellect: 1, reputation: 2 }, relations: [{ characterId: "shen-yan", delta: 1, addSharedEvents: ["general-found-property"] }] } },
       ],
     }),

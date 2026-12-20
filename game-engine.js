@@ -134,6 +134,13 @@
         feedback.statChanges.money = window.MoneyUtils.wenToLiang(state.moneyWen - previousWen);
         continue;
       }
+      if (stat === "reputation" && window.ReputationEngine) {
+        const before = state.reputation ?? 0;
+        const notice = window.ReputationEngine.change(state, change, state.activeEvent?.title ?? "乡里往来", state.activeEvent?.id ?? null);
+        feedback.statChanges.reputation = state.reputation - before;
+        if (notice) feedback.notices.push(notice);
+        continue;
+      }
       const previous = state[stat] ?? 0;
       const maximum = unboundedStats.has(stat) ? Number.POSITIVE_INFINITY : 100;
       const next = Math.max(0, Math.min(maximum, previous + change));
@@ -309,6 +316,11 @@
       }
     }
     window.LongProjectEngine?.migrate(state);
+    window.NotificationEngine?.migrate(state);
+    state.reputationHistory = Array.isArray(state.reputationHistory) ? state.reputationHistory : [];
+    state.careerOpportunityDue ??= null;
+    state.careerTrial ??= null;
+    state.careerReferral ??= null;
     return state;
   }
 

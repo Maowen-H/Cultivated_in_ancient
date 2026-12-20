@@ -143,10 +143,18 @@
   }
   function personal(s){
     migrate(s);
+    const trial = window.CareerEngine?.trialEvent(s);
+    if (trial) return attachActors(s, trial);
+    const referral = window.CareerEngine?.referralEvent(s);
+    if (referral) return attachActors(s, referral);
+    if (s.careerOpportunityDue && !s.careerOpportunityDue.offered) {
+      const promised = window.CareerEngine?.nextEvent(s);
+      if (promised) return attachActors(s, promised);
+    }
     const urgent=livelihood(s);
     if(urgent)return urgent;
     const studyYears=s.hiddenTendencies.filter(entry=>entry.key==="study"&&month(s)-entry.month<48).length;
-    if((studyYears>=2||s.examEligibility) && Math.random()<0.55){
+    if(s.examEligibility || (studyYears>=2 && Math.random()<0.55)){
       const exam=window.ExamEngine?.nextEvent(s);
       if(exam)return attachActors(s,exam);
     }

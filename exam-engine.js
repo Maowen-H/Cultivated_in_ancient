@@ -60,11 +60,11 @@
       state.examProgress.rank = rank.title;
       // 功名与正在担任的职业分别保存；旧字段仅供旧存档迁移。
       state.examEligibility = null;
-      state.reputation = Math.min(100, (state.reputation ?? 0) + 2);
+      const reputationNotice = window.ReputationEngine.change(state, 2, `通过${rank.name}`, `exam:${rank.id}`);
+      state.careerOpportunityDue = { rankIndex: state.examProgress.rankIndex, dueMonth: month(state) + 12, offered: false };
       (state.examHistory ??= []).push({ rank: rank.title, examId: rank.id, month: month(state), age: state.age, source: rank.name });
       const protagonist = state.householdMembers?.protagonist;
-      if (protagonist) protagonist.baseMonthlyIncome = Math.round((protagonist.baseMonthlyIncome ?? 500) + 40);
-      return [`${rank.name}通过，取得${rank.title}身份；家中月基础进项小幅提高。`];
+      return [`${rank.name}通过，取得${rank.title}身份。`, reputationNotice];
     }
     return [`${rank.name}未能通过，资格仍在；一年后可以再试，备考经验使才学略有增长。`];
   }

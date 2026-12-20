@@ -12,7 +12,7 @@ window.SOCIAL_DATA = {
     knownPersonChanceBonus: 0.015,
     adultAge: 18,
     heartThresholds: [1, 3, 5, 7, 9],
-    relationGains: { ordinary: 1, important: 2, preferredGift: 1, ordinaryGift: 0, repeatedGift: 0, childCare: 2, childLearning: 1 },
+    relationGains: { ordinary: 1, important: 1, preferredGift: 1, ordinaryGift: 0, repeatedGift: 0, childCare: 2, childLearning: 1 },
     romanceThreshold: 2,
     romanceCooldownMonths: 18,
     branchFlagChanceBonus: {
@@ -56,11 +56,11 @@ window.SOCIAL_DATA = {
     "gu-bochuan": { gender: "男", age: 39, occupation: "货商", tags: ["经商", "务实", "好面子"], focuses: ["trade", "community"] },
   },
   peoplePool: [
-    { id: "xu-zhiwei", name: "许知微", gender: "女", age: 17, occupation: "书商学徒", tags: ["爱书", "谨慎"], focuses: ["learning", "trade"], description: "替书铺四处收书，记性很好，谈话时总留三分余地。" },
-    { id: "tang-yansheng", name: "唐砚生", gender: "男", age: 19, occupation: "行商伙计", tags: ["经商", "务实", "喜欢冒险"], focuses: ["trade"], description: "跟随货队走过几处州县，嘴快，却很少空口许诺。" },
-    { id: "he-qinghe", name: "何青禾", gender: "女", age: 18, occupation: "自耕农", tags: ["务农", "重情", "务实"], focuses: ["farming", "rest"], description: "熟悉附近水土，遇事先动手，再慢慢讲道理。" },
-    { id: "pei-xingzhou", name: "裴行舟", gender: "男", age: 22, occupation: "木匠", tags: ["务实", "清廉"], focuses: ["farming", "community", "rest"], description: "常替乡里修屋制具，做事仔细，不喜欢欠人情。" },
-    { id: "su-wanzhao", name: "苏晚照", gender: "女", age: 20, occupation: "里正书吏", tags: ["谨慎", "清廉", "好面子"], focuses: ["community", "learning"], description: "熟悉户册和乡里规矩，说话温和，却不轻易站队。" },
+    { id: "xu-zhiwei", name: "许知微", gender: "女", age: 17, occupation: "书商学徒", tags: ["爱书", "谨慎"], focuses: ["learning", "trade"], familySituation: "与母亲同住，家中经营一间小书铺", socialStanding: "做事细致，口碑稳妥", description: "替书铺四处收书，记性很好，谈话时总留三分余地。" },
+    { id: "tang-yansheng", name: "唐砚生", gender: "男", age: 19, occupation: "行商伙计", tags: ["经商", "务实", "喜欢冒险"], focuses: ["trade"], familySituation: "随兄长的货队营生，尚未独立置家", socialStanding: "往来爽快，守约", description: "跟随货队走过几处州县，嘴快，却很少空口许诺。" },
+    { id: "he-qinghe", name: "何青禾", gender: "女", age: 18, occupation: "自耕农", tags: ["务农", "重情", "务实"], focuses: ["farming", "rest"], familySituation: "与家人共同经营自家田地", socialStanding: "勤勉踏实", description: "熟悉附近水土，遇事先动手，再慢慢讲道理。" },
+    { id: "pei-xingzhou", name: "裴行舟", gender: "男", age: 22, occupation: "木匠", tags: ["务实", "清廉"], focuses: ["farming", "community", "rest"], familySituation: "与父亲同住，靠木工营生", socialStanding: "手艺稳妥", description: "常替乡里修屋制具，做事仔细，不喜欢欠人情。" },
+    { id: "su-wanzhao", name: "苏晚照", gender: "女", age: 20, occupation: "里正书吏", tags: ["谨慎", "清廉", "好面子"], focuses: ["community", "learning"], familySituation: "与长辈同住，家中以文书差事谋生", socialStanding: "处事公允", description: "熟悉户册和乡里规矩，说话温和，却不轻易站队。" },
   ],
   growthByOccupation: {
     同窗: ["参加了一次县试，结果尚未可知。", "替先生整理讲义，在书院里渐渐站稳脚跟。", "染了风寒，正暂时在家休养。"],
@@ -79,6 +79,7 @@ window.SOCIAL_DATA = {
     { id: "social-help-request", title: "有人求助", baseWeight: 17, maxBeats: 2, cooldownMonths: 12, demoMaxOccurrences: 2, phases: ["midyear_events", "year_end_events"] },
     { id: "social-scam", title: "可疑的好买卖", baseWeight: 8, maxBeats: 2, cooldownMonths: 24, demoMaxOccurrences: 2, phases: ["midyear_events"] },
     { id: "social-theft", title: "被割断的钱袋", baseWeight: 5, maxBeats: 2, cooldownMonths: 99, demoMaxOccurrences: 1, phases: ["midyear_events"] },
+    { id: "social-romance-interaction", title: "相处片刻", baseWeight: 13, maxBeats: 1, cooldownMonths: 6, demoMaxOccurrences: 12, phases: ["year_start_events", "midyear_events", "year_end_events"] },
     { id: "social-romance-moment", title: "一次特别的同行", baseWeight: 8, maxBeats: 1, cooldownMonths: 18, demoMaxOccurrences: 2, phases: ["midyear_events", "year_end_events"] },
     { id: "social-matchmaker", title: "媒人带来的消息", baseWeight: 5, maxBeats: 1, cooldownMonths: 24, demoMaxOccurrences: 2, phases: ["year_start_events", "year_end_events"] },
     { id: "social-proposal", title: "一桩未定的心意", baseWeight: 7, maxBeats: 1, cooldownMonths: 18, demoMaxOccurrences: 3, phases: ["year_end_events"] },

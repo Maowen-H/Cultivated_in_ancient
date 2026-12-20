@@ -195,7 +195,8 @@
       const candidate = window.EstablishmentEngine.courtshipCandidate(state);
       if (!candidate) return null;
       prepared.personProfileId = candidate.person.id;
-      prepared.description = `${candidate.person.name}与你谈起往后的生活。${prepared.description}`;
+      const shared = candidate.relation.memories?.find(memory => /一起|一同|帮助|探望|赠送|逛过/.test(memory.text))?.text ?? candidate.relation.memories?.[0]?.text ?? "此前的相处";
+      prepared.description = `${candidate.person.name}提起“${shared}”，随后与你商量住处和家计，问是否愿意认真定下婚约。`;
       prepared.options = prepared.options.map((choice) => ({ ...choice, specialAction: choice.specialAction
         ? { ...choice.specialAction, personId: candidate.person.id } : undefined }));
     }

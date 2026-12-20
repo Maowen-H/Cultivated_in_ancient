@@ -66,7 +66,7 @@ window.ADDITIONAL_MAINLINE_EVENTS = [
     conditions: { chainProgress: { "trade-and-acquaintance": 2 } }, once: true, options: [
       { id: "audit-ledger", label: "逐笔核对账目", result: "你核对货票，发现同一笔脚钱被重复记在你的分账上。顾伯川同意更正账目，此事没有另添一笔损失。", effects: { stats: { intellect: 2, commerce: 2 }, addFlags: ["audited-route-ledger"], relations: [{ characterId: "gu-bochuan", delta: 1, addSharedEvents: ["trade-acquaintance-03"] }], chainProgress: { "trade-and-acquaintance": 3 } } },
       { id: "accept-small-loss", label: "承担小部分损失，保住合作", result: "你花钱保住商路关系，但这份退让会被人记住。", effects: { stats: { money: -4, connections: 2 }, addFlags: ["accepted-route-loss"], relations: [{ characterId: "gu-bochuan", delta: 1, addSharedEvents: ["trade-acquaintance-03"] }], chainProgress: { "trade-and-acquaintance": 3 } } },
-      { id: "public-dispute", label: "公开追究责任", result: "你追回部分货款，也与其中一名商人彻底交恶。", effects: { stats: { money: 6, reputation: -1 }, addFlags: ["route-feud"], relations: [{ characterId: "gu-bochuan", delta: -2, addSharedEvents: ["trade-acquaintance-03"] }], chainProgress: { "trade-and-acquaintance": 3 } } },
+      { id: "public-dispute", label: "公开追究责任", result: "你追回部分货款，也与其中一名商人彻底交恶。", effects: { stats: { money: 6 }, addFlags: ["route-feud"], relations: [{ characterId: "gu-bochuan", delta: -2, addSharedEvents: ["trade-acquaintance-03"] }], chainProgress: { "trade-and-acquaintance": 3 } } },
     ],
   },
   {

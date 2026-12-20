@@ -154,8 +154,8 @@
       if (["陌生", "对手", "仇怨"].includes(relation.relationStage)) return false;
       const knownSince = Number.isFinite(person.knownSinceMonth) ? person.knownSinceMonth : 0;
       const adult = (Number.isFinite(person.birthMonth) ? Math.floor((month-person.birthMonth)/12) : person.age??0) >= window.SOCIAL_DATA.config.adultAge;
-      const willing = relation.romanceStatus === "mutual" || ["有意之人", "订亲"].includes(relation.relationStage);
-      return adult && month - knownSince >= 6 && willing && month >= (relation.romanceClosedUntil ?? 0);
+      const willing = ["有意之人", "订亲"].includes(relation.relationStage) && relation.romanceStatus === "mutual";
+      return adult && month - knownSince >= 6 && willing && month >= (relation.romanceClosedUntil ?? 0) && month >= (state.familyState?.courtshipDelayUntil ?? 0);
     });
     return eligible.find(({ person }) => person.id === preferredId) ?? eligible.sort((a, b) => (b.relation.internalRelationValue ?? 0) - (a.relation.internalRelationValue ?? 0))[0] ?? null;
   }
@@ -367,6 +367,9 @@
     } else if (action.type === "establishment-decline-courtship") {
       if (candidate?.person) {
         candidate.relation.romanceStatus = "friends";
+        delete candidate.relation.stageOverride;
+        candidate.relation.relationStage = window.SOCIAL_DATA.relationStages.find(stage => candidate.relation.value >= stage.min && candidate.relation.value <= stage.max)?.label ?? "朋友";
+        candidate.relation.status = candidate.relation.relationStage;
         candidate.relation.romanceClosedUntil = nowMonth(state) + window.SOCIAL_DATA.config.romanceCooldownMonths;
         window.SocialEngine.addMemory(state, candidate.person.id, `courtship-declined:${nowMonth(state)}`, "你说明只愿保持朋友关系", 3);
       }
@@ -389,6 +392,13 @@
       delete state.flags.engaged;
       delete state.flags["wedding-delayed-once"];
       state.familyState.engagementPersonId = null;
+      if (personId && state.relationships?.[personId]) {
+        const relation = state.relationships[personId];
+        relation.romanceStatus = "friends";
+        delete relation.stageOverride;
+        relation.relationStage = window.SOCIAL_DATA.relationStages.find(stage => relation.value >= stage.min && relation.value <= stage.max)?.label ?? "朋友";
+        relation.status = relation.relationStage;
+      }
       state.eventChains.courtship = { ...(state.eventChains.courtship ?? {}), step: 3, status: "ended", resolvedMonth: nowMonth(state) };
       notices.push("婚约已经结束，双方以后仍可在其他关系中继续生活。");
     } else if (action.type === "establishment-marry") {

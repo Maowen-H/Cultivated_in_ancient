@@ -771,14 +771,58 @@ eventImportantArt.addEventListener("error", () => { eventImportantArt.hidden = t
 
 function updateSceneNotice() {
   if (!currentGameState?.economy || eventScreen.hidden) return;
+  window.NotificationEngine.sync(currentGameState);
   const marketCount = economyEngine.availableMarketOffers(currentGameState, economyConfig).length;
   const completed = Object.values(currentGameState.constructionProjects ?? {}).find(project => project.status === "complete" && Date.now() - (project.completedAt ?? 0) < 10 * 60 * 1000);
   sceneNotice.hidden = !marketCount && !completed;
   sceneNotice.textContent = marketCount ? `市集开放 · ${marketCount}项` : completed ? "住宅施工完成" : "";
+  if (marketCount && window.NotificationEngine.active(currentGameState, "market").length) sceneNotice.append(notificationBadge(1));
   sceneNotice.onclick = marketCount ? () => showMarketDrawer() : completed ? () => showResidenceDetail() : null;
 }
 
+function notificationBadge(count) {
+  const badge = document.createElement('span');
+  badge.className = 'game-notification-dot';
+  badge.setAttribute('aria-label', `${count}条待处理提醒`);
+  if (count > 1) badge.textContent = String(Math.min(count, 9));
+  return badge;
+}
+function updateNotificationUI() {
+  if (!currentGameState?.economy) return;
+  window.NotificationEngine.sync(currentGameState);
+  const counts = {
+    life: window.NotificationEngine.active(currentGameState, 'life').length,
+    assets: window.NotificationEngine.active(currentGameState).filter(n => ['asset', 'project'].includes(n.type)).length,
+    relations: window.NotificationEngine.active(currentGameState).filter(n => ['child', 'relation'].includes(n.type)).length,
+  };
+  for (const button of toolPanelButtons) {
+    button.querySelector('.game-notification-dot')?.remove();
+    const count = counts[button.dataset.toolPanel] ?? 0;
+    if (count) button.append(notificationBadge(count));
+  }
+}
+function clearNotifications(type, id) {
+  window.NotificationEngine.clear(currentGameState, n => n.type === type && n.objectId === id);
+  updateNotificationUI();
+  platformService.scheduleAutoSave(currentGameState, 'notification_viewed');
+}
+function showYearTransition() {
+  const overlay = document.querySelector('#year-transition');
+  const state = currentGameState;
+  const children = Object.values(state.householdMembers ?? {}).filter(m => m.role === 'child' && m.age < 18).length;
+  const market = economyEngine.availableMarketOffers(state, economyConfig).length;
+  const pending = (state.eventSchedule?.stageQueue?.length ?? 0) + (state.socialState?.pendingMatchmakerInquiry?.filter(x => !x.delivered).length ?? 0);
+  overlay.replaceChildren();
+  const heading = document.createElement('strong'); heading.textContent = `第${state.demoYear}年 · ${state.age}岁`;
+  const body = document.createElement('span');
+  body.textContent = `${state.currentLifeStage === 'establishment' ? '立业岁月' : '少年岁月'}${market ? ' · 🏮 今年的市集已经开张' : ''}${children ? ` · ♡ ${children}名孩子可互动` : ''}${pending ? ' · ✉ 有重要事情待处理' : ''}`;
+  overlay.append(heading, body); overlay.hidden = false;
+  const close = () => { overlay.hidden = true; overlay.onclick = null; };
+  overlay.onclick = close;
+  window.setTimeout(close, 1300);
+}
 function renderEventStats() {
+  updateNotificationUI();
   Object.entries(eventStatFields).forEach(([stat, field]) => {
     if (field) field.textContent = stat === "money"
       ? `${formatLiang(currentGameState[stat])} 两`
@@ -1277,7 +1321,7 @@ function showSellView(item) {
     const amount = Math.max(1, Math.min(item.quantity, Number(input.value) || 1));
     const result = itemActions.sellItem(currentGameState, item.id, amount);
     showItemActionResult(result.message);
-    if (result.ok) playSoundEffect(coinAudio);
+    if (result.ok) { clearNotifications("market", "market"); playSoundEffect(coinAudio); }
   }, "primary-button"));
   wrap.append(makeItemDialogButton("返回", () => showItemDetail(item)));
   itemDialogContent.append(wrap);
@@ -1503,6 +1547,7 @@ function showAssetsDrawer(trigger) {
 }
 
 function showInvestmentDetail(id){
+  clearNotifications("project", id);
   const investment=currentGameState.economy.pendingInvestments.find(entry=>entry.id===id);if(!investment)return showAssetsDrawer();
   itemDialogCategory.textContent='短期投资';itemDialogTitle.textContent=investment.label;itemDialogContent.replaceChildren();
   const lines=[`投入：${Number.isSafeInteger(investment.investedWen)?formatWen(investment.investedWen):'旧存档未记录，无法核实'}`,`开始：第${investment.startedMonth ?? "?"}个月 · 当前：${investment.resolved?'已结算':'等待回款'}`,`预计回款：第${investment.dueMonth}个游戏月`,...(investment.resolved?[`实际回款：${formatWen(investment.returnWen)}（本金${formatWen(investment.investedWen)}，盈亏${formatWen(investment.profitWen ?? investment.returnWen - investment.investedWen)}） · ${Number.isSafeInteger(investment.settledMonth)?`第${investment.settledMonth}个月入账`:'旧记录未留实际入账月份'}`]:[]),...(investment.history??[]).map(entry=>entry.text)];
@@ -1510,6 +1555,7 @@ function showInvestmentDetail(id){
 }
 
 function showLongProjectDetail(projectId){
+  clearNotifications("project", projectId);
   const project=currentGameState.longProjects?.[projectId];if(!project)return showAssetsDrawer();
   itemDialogCategory.textContent='家业项目';itemDialogTitle.textContent=project.name;itemDialogContent.replaceChildren();
   const partner=window.LongProjectEngine.personName(currentGameState,project.partnerId)??'旧合约未记名';
@@ -1520,6 +1566,7 @@ function showLongProjectDetail(projectId){
 }
 
 function showAssetDetail(assetId) {
+  clearNotifications("asset", assetId);
   const asset = currentGameState.assets[assetId];
   if (!asset) { showAssetsDrawer(); return; }
   if(asset.type==='house')return showResidenceDetail();
@@ -1539,6 +1586,7 @@ function showAssetDetail(assetId) {
     itemDialogContent.append(makeItemDialogButton("确认出售", () => {
       const result = establishmentEngine.sellAsset(currentGameState, assetId);
       showEconomyMessage(result.message);
+      if (result.ok) clearNotifications("market", "market");
       renderEventStats();
       platformService.scheduleAutoSave(currentGameState,"asset_sold");
       showAssetsDrawer();
@@ -1554,10 +1602,30 @@ function showAssetDetail(assetId) {
   itemDialogContent.append(actions);
 }
 
+function showKnownPersonDetail(personId) {
+  const person = currentGameState.socialPeople?.[personId];
+  const relation = currentGameState.relationships?.[personId];
+  if (!person || !relation) return showRelationsDrawer();
+  clearNotifications('relation', personId);
+  openToolDrawer('人物资料', person.name);
+  const portrait = document.createElement('span'); portrait.className = 'drawer-avatar';
+  avatarSystem.render(portrait, { gender: person.gender, avatarId: person.avatarId, age: person.age, fallbackText: person.name.slice(0, 1) });
+  const gender = person.gender === 'male' ? '男' : person.gender === 'female' ? '女' : '未详';
+  const age = Number.isFinite(person.birthMonth) ? Math.max(0, Math.floor((currentGameState.economy.calendar.monthsElapsed - person.birthMonth) / 12)) : person.age;
+  itemDialogContent.append(portrait, drawerSection('基本资料', [
+    `${gender} · ${age}岁 · ${person.occupation ?? '身份未详'}`,
+    `健康：${person.healthState ?? person.status ?? '未记录'}`,
+    `已知性格：${person.revealedTraits?.join('、') || '尚待了解'}`,
+    `关系：${relation.relationStage} · ${window.FamilyLife.renderHeartMeter(relation.value)}`,
+  ], ''), makeItemDialogButton('返回人物关系', () => showRelationsDrawer()));
+}
+
 function showRelationsDrawer(trigger) {
   openToolDrawer("人物往来", "关系", trigger);
   const known = socialEngine.knownPeople(currentGameState);
-  itemDialogContent.append(makeItemDialogButton("查看家族树", () => showFamilyTree(trigger), "secondary-button"));
+  const treeButton = makeItemDialogButton("查看家族树", () => showFamilyTree(trigger), "secondary-button");
+  if (window.NotificationEngine.active(currentGameState, "child").length) treeButton.append(notificationBadge(1));
+  itemDialogContent.append(treeButton);
   if (currentGameState.socialState.tags.length) {
     const tags = document.createElement("p");
     tags.className = "drawer-lead";
@@ -1574,7 +1642,11 @@ function showRelationsDrawer(trigger) {
     const age = Number.isFinite(person.birthMonth) ? Math.floor((currentGameState.economy.calendar.monthsElapsed - person.birthMonth) / 12) : person.age;
     const knownTraits = person.revealedTraits?.length ? person.revealedTraits.join("、") : "尚待了解";
     const abilities = Object.entries(person.abilities ?? {}).slice(0, 4).map(([key, value]) => `${statLabels[key] ?? key} ${value}`);
-    itemDialogContent.append(drawerSection(`${person.name} · ${relation.relationStage}`, [`${gender} · ${age}岁 · ${person.occupation}`, window.FamilyLife.renderHeartMeter(relation.value), `已知性格 ${person.revealedTraits?.length ?? 0}/6：${knownTraits}`, `健康：${person.healthState ?? person.status ?? "未记录"}`], "尚无共同经历"));
+    const card = drawerSection(`${person.name} · ${relation.relationStage}`, [`${gender} · ${age}岁 · ${person.occupation}`, window.FamilyLife.renderHeartMeter(relation.value), `已知性格 ${person.revealedTraits?.length ?? 0}/6：${knownTraits}`, `健康：${person.healthState ?? person.status ?? "未记录"}`], "尚无共同经历");
+    const details = makeItemDialogButton("查看人物", () => showKnownPersonDetail(person.id), "small-button");
+    card.append(details);
+    if (window.NotificationEngine.active(currentGameState, "relation", person.id).length) card.append(notificationBadge(1));
+    itemDialogContent.append(card);
   });
   if (!known.length) itemDialogContent.append(drawerSection("人物关系", [], "尚未结识值得记下的人"));
 }
@@ -1628,6 +1700,7 @@ function makeFamilyTreeNode(member) {
   const caption = document.createElement("span");
   caption.textContent = `${member.name} · ${member.age}岁 · ${member.relation}${member.role === "child" && member.age < 18 ? ` · 本年互动 ${childInteractionsThisYear(member)}/2` : ""}`;
   button.append(portrait, caption);
+  if (window.NotificationEngine.active(currentGameState, "child", member.id).length) button.append(notificationBadge(1));
   button.addEventListener("click", () => showFamilyMemberCard(member.id));
   return button;
 }
@@ -1638,6 +1711,7 @@ function childInteractionsThisYear(child) {
 }
 
 function showFamilyMemberCard(id) {
+  if (currentGameState.householdMembers[id]?.role !== "child") clearNotifications("relation", id);
   const member = currentGameState.householdMembers[id];
   if (!member) return;
   openToolDrawer("人物资料", member.name);
@@ -2200,6 +2274,7 @@ function applySpecialAction(option) {
     currentGameState.economy.market.presentedVisit = currentGameState.economy.market.triggeredCount;
     currentGameState.economy.market.active = false;
     currentGameState.economy.market.offers = [];
+    clearNotifications("market", "market");
     return ["你离开了本次市集，剩余机会已经结束。"];
   }
   if (action.type === "rumor") {
@@ -2319,6 +2394,15 @@ function resolveEventOption(option) {
     }
   }
   const feedback = engine.applyEffects(currentGameState, resolvedEffects, characterData);
+  if (feedback.statChanges.reputation) {
+    const history = currentGameState.reputationHistory?.at(-1);
+    const reason = (option.dynamicResult ?? option.result ?? currentEvent.title).split('。')[0];
+    if (history && history.sourceEventId === currentEvent.id) {
+      history.reason = reason;
+      feedback.notices = feedback.notices.filter(text => !text.startsWith('名望 '));
+      feedback.notices.push(`名望 ${history.delta > 0 ? '+' : ''}${history.delta}，${reason}`);
+    }
+  }
   if (currentGameState.eventSchedule.stageState === "year_start_focus") {
     const annual = currentGameState.annualGoal;
     feedback.notices.push(`本年目标：${annual.title}`, `完成条件：${statLabels[annual.stat]}达到 ${annual.target}，并经历 ${annual.requiredEvents} 次相关事件`, `奖励预览：${annual.reward}`);
@@ -2365,6 +2449,7 @@ function resolveEventOption(option) {
   }
   eventOptions.hidden = true;
   eventResult.hidden = false;
+  window.NotificationEngine.clear(currentGameState, n => n.type === "life" && n.objectId === currentEvent.id);
   setEventPresentation(eventDisplayMode(currentEvent), true);
   eventResultText.textContent = option.dynamicResult ?? option.result;
   currentGameState.activeEventResolved=true;
@@ -2385,6 +2470,7 @@ function resolveEventOption(option) {
 
 function renderEvent({ focus = true } = {}) {
   if(currentGameState.activeEvent?.id!==currentEvent.id)currentGameState.activeEventResolved=false;
+  if (currentEvent && currentGameState?.economy && !currentGameState.activeEventResolved) window.NotificationEngine.add(currentGameState, "life", currentEvent.id, `choice:${currentGameState.economy.calendar.monthsElapsed}`);
   currentGameState.activeEvent=currentEvent;
   const displayMode = eventDisplayMode(currentEvent);
   stageModal.classList.toggle("event-card--goal-intro", currentEvent.id === "long-goal-intro");
@@ -2585,6 +2671,8 @@ function prepareYearStartQueue() {
 
 function prepareMidyearQueue() {
   const queue = [];
+  const careerFollowUp = window.CareerEngine?.trialEvent(currentGameState) ?? window.CareerEngine?.referralEvent(currentGameState);
+  if (careerFollowUp) queue.push(careerFollowUp);
   const projectDecision=window.LongProjectEngine?.nextDecisionEvent(currentGameState);
   if(projectDecision)queue.push(projectDecision);
   const disease = buildPendingDiseaseEvent();
@@ -2609,6 +2697,8 @@ function prepareMidyearQueue() {
 
 function prepareYearEndQueue() {
   const queue = [];
+  const careerFollowUp = window.CareerEngine?.trialEvent(currentGameState) ?? window.CareerEngine?.referralEvent(currentGameState);
+  if (careerFollowUp) queue.push(careerFollowUp);
   const projectDecision=window.LongProjectEngine?.nextDecisionEvent(currentGameState);
   if(projectDecision)queue.push(projectDecision);
   const disease = buildPendingDiseaseEvent();
@@ -2666,6 +2756,7 @@ function beginYear() {
   currentGameState.age = STARTING_AGE + currentGameState.demoYear - 1;
   currentGameState.currentLifeStage = window.LifeStage.getLifeStage(currentGameState.age);
   establishmentEngine.syncHouseholdAges(currentGameState);
+  showYearTransition();
   if (isEstablishmentStage()) {
     window.FamilyLife.migrate(currentGameState);
     currentGameState.annualFocus = null;
@@ -3202,7 +3293,7 @@ function renderPrimaryToolPage(panel) {
   } else if (panel === "assets") {
     appendAssetOverview(lifePageContent);
     const offers=economyEngine.availableMarketOffers(currentGameState,economyConfig);
-    if(offers.length)lifePageContent.append(primaryPageCard(`市集开放 · ${offers.length}项`,offers.slice(0,3).map(offer=>`${offer.name} · ${formatWen(economyEngine.offerQuote(currentGameState,offer,economyConfig))}`),"去市集",()=>showMarketDrawer()));
+    if(offers.length) { const card = primaryPageCard(`市集开放 · ${offers.length}项`,offers.slice(0,3).map(offer=>`${offer.name} · ${formatWen(economyEngine.offerQuote(currentGameState,offer,economyConfig))}`),"去市集",()=>showMarketDrawer()); if (window.NotificationEngine.active(currentGameState, "market").length) card.append(notificationBadge(1)); lifePageContent.append(card); }
   } else if (panel === "relations") {
     const people=socialEngine.knownPeople(currentGameState);
     lifePageContent.append(primaryPageCard(`已认识 ${people.length} 人`,people.slice(0,6).map(({person,relation})=>`${person.name} · ${person.occupation??'旧识'} · ${relation.relationStage}`),"查看人物关系与家族树",()=>showRelationsDrawer()));
@@ -3225,6 +3316,7 @@ function switchLifeTab(panel) {
     else button.removeAttribute("aria-current");
   });
   if (panel !== "life") renderPrimaryToolPage(panel);
+  updateNotificationUI();
   requestAnimationFrame(() => { eventScreen.scrollTop = lifeTabScroll[panel] ?? 0; });
 }
 
@@ -3398,6 +3490,7 @@ function showMarketDrawer(onExit=null){
         button.disabled=false;
         return;
       }
+      clearNotifications('market', 'market');
       platformService.scheduleAutoSave(currentGameState,'market_purchase');
       const notices=window.MilestoneEngine.check(currentGameState);
       showEconomyMessage([result.message,...notices].join(' '));
@@ -3407,11 +3500,12 @@ function showMarketDrawer(onExit=null){
     button.disabled=!market.active||stock<=0||offer.expiresAt<=elapsed;
     row.append(quantity,button);itemDialogContent.append(row);
   });
-  itemDialogContent.append(makeItemDialogButton('离开市集',()=>{ market.active=false; market.offers=[]; renderEventStats(); platformService.scheduleAutoSave(currentGameState, "market_leave"); itemDialog.close(); },'secondary-button'));
+  itemDialogContent.append(makeItemDialogButton('逛完离开',()=>{ clearNotifications('market', 'market'); market.active=false; market.offers=[]; renderEventStats(); platformService.scheduleAutoSave(currentGameState, "market_leave"); itemDialog.close(); },'secondary-button'));
 }
 itemDialog.addEventListener('close',()=>{const exit=marketExitCallback;marketExitCallback=null;if(exit)exit();});
 
 function showResidenceDetail(){
+  clearNotifications("asset", "home");
   window.AssetEngine.migrate(currentGameState);checkRealConstruction();
   const info=window.AssetEngine.houseInfo(currentGameState);
   openToolDrawer('住宅管理',currentGameState.assets.home.name);
@@ -3491,6 +3585,7 @@ function checkRealConstruction(){
   if(window.AssetEngine.checkConstruction(currentGameState)){
     const notices=window.MilestoneEngine.check(currentGameState);showEconomyMessage(['住宅扩建已经完工。',...notices].join(' '));
     platformService.scheduleAutoSave(currentGameState,'construction_completed');
+    updateNotificationUI();
   }
   updateConstructionCountdowns();
 }
