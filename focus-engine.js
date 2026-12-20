@@ -120,11 +120,13 @@
         option('ask', '请教老农', '老农教你在田埂留浅槽，少走了弯路。', 'care', { batchId: info.batchId, bonus: .1 }),
         option('wait', '顺其自然', '你记下水位变化，暂时没有额外投入。', 'none'),
       ]);
-      return makeEvent(s, '收成在望', '田里已经熟了，邻里正商量这几日怎样抢收。', focus, [
-        option('harvest', '自己组织收割', '你把成熟的作物收好，送进行囊。', 'harvest', { batchId: info.batchId }),
-        option('hire', `雇人抢收 · ${money(300)}`, '有人帮你在天色变化前收妥庄稼。', 'harvest', { batchId: info.batchId, costWen: 300, bonus: .05 }),
-        option('neighbors', '请邻里搭把手', '乡邻帮你运回收成，你记下这份人情。', 'harvest', { batchId: info.batchId, bonus: .03 }),
-        option('later', '稍后自己到田产收获', '庄稼仍在田里，等你亲自去收。', 'none'),
+      const situation = window.FarmEngine.harvestEncounter(s, info.batchId);
+      const descriptions = { ordinary: '天气平稳，田里的作物已经成熟。', bumper: '田里的穗实比往年饱满，收割时节到了。', storm: '天边乌云渐近，得赶在暴雨前收割。', birds: '鸟兽在田边出没，成熟作物需要尽快收下。', neighbors: '邻里正好经过田头，愿意来搭把手。', quality: '这批作物品相出众，收割时需多加留心。' };
+      return makeEvent(s, '收成在望', descriptions[situation], focus, [
+        option('harvest', '亲自组织收割', '你下田安排收割，仔细照看成熟作物。', 'harvest', { batchId: info.batchId, method: 'self' }),
+        ...(situation === 'ordinary' ? [] : [option('hire', `雇人抢收 · ${money(300)}`, '有人帮你及时收妥庄稼。', 'harvest', { batchId: info.batchId, method: 'hire' }), option('neighbors', '请邻里搭把手', '乡邻帮你运回收成，你记下这份人情。', 'harvest', { batchId: info.batchId, method: 'neighbors' })]),
+        option('normal', '照常收割', '你按平日的办法收下庄稼。', 'harvest', { batchId: info.batchId, method: 'normal' }),
+        option('later', '稍后到田产收获', '庄稼仍在田里，等你亲自去收。', 'none'),
       ]);
     }
     if (focus === 'learning') {
@@ -186,12 +188,8 @@
       return [`精心照料；这批${farm.crops[batch.cropId].name}预计收成+${Math.round(batch.careBonus * 100)}%，遇到缺水也会少受些损失。`];
     }
     if (action.type === 'focus-harvest') {
-      if (s.moneyWen < (action.costWen ?? 0)) return ['现银不足，庄稼仍在田里，可稍后自己收获。'];
-      const batch = farm.migrate(s).batches.find(b => b.id === action.batchId);
-      if (!batch || batch.harvested || farm.stage(batch, month(s)) !== 'mature') return ['这批作物已经处理或尚未成熟。'];
-      if (action.costWen) { s.moneyWen -= action.costWen; window.EconomyEngine.syncMoney(s); ledger(s, '雇人抢收', -action.costWen); }
-      batch.careBonus = Math.max(batch.careBonus ?? 0, action.bonus ?? 0);
-      return [farm.harvest(s, batch.id).message];
+      const method = action.method ?? (action.costWen ? 'hire' : action.bonus ? 'neighbors' : 'self');
+      return [farm.settleHarvest(s, action.batchId, method).message];
     }
     if (action.type === 'focus-study') { s.intellect = Math.min(100, (s.intellect ?? 0) + 1); return ['这一回核卷让才学增长；后续考试仍须按资格报名。']; }
     if (action.type === 'focus-improve-business') { s.focusBusinessBonusUntil = Math.max(s.focusBusinessBonusUntil ?? 0, month(s) + 12); s.commerce = Math.min(100, (s.commerce ?? 0) + 1); return ['熟客订单理顺，接下来一年的店铺与作坊收益小幅提高。']; }

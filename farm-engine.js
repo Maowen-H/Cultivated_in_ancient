@@ -129,7 +129,16 @@
       window.NotificationEngine?.clear(s, n => n.type === 'asset' && n.objectId === lease.id);
     }
   }
-  function harvest(s, id, random = Math.random) {
+  function harvestEncounter(s, id, random = Math.random) {
+    const batch = migrate(s).batches.find(b => b.id === id);
+    if (!batch || batch.harvested || stage(batch, month(s)) !== 'mature') return null;
+    if (!batch.harvestSituation) {
+      const types = ['ordinary', 'bumper', 'storm', 'birds', 'neighbors', 'quality'];
+      batch.harvestSituation = types[Math.floor(random() * types.length)] ?? 'ordinary';
+    }
+    return batch.harvestSituation;
+  }
+  function harvest(s, id, random = Math.random, adjustment = 0) {
     const farm = migrate(s), batch = farm.batches.find(b => b.id === id), crop = crops[batch?.cropId];
     if (!batch || batch.harvested || stage(batch, month(s)) !== 'mature') return { ok: false, message: '这批作物尚未成熟或已经收获。' };
     const rumor = (s.economy.rumors ?? []).some(r => r.id === 'late-rain' && r.revealed && r.severity === 'severe') ? .82 : 1;
@@ -137,7 +146,7 @@
     const focusBonus = Number.isInteger(batch.focusYear) && batch.focusYear === batch.plantedYear ? .08 : 0;
     const careBonus = Math.min(.15, batch.careBonus ?? 0);
     const weather = rumor < 1 ? Math.min(1, rumor + (focusBonus ? .05 : 0) + Math.min(.15, batch.disasterMitigation ?? 0)) : rumor;
-    const quantity = Math.max(1, Math.round(batch.expectedYield * skill * weather * (1 + focusBonus + careBonus) * (.88 + random() * .24)));
+    const quantity = Math.max(1, Math.round(batch.expectedYield * skill * weather * (1 + focusBonus + careBonus + adjustment) * (.88 + random() * .24)));
     batch.actualYield = quantity; batch.harvested = true; batch.harvestMonth = month(s); batch.stage = 'harvested';
     const stock = farm.harvestInventory[batch.cropId] ?? { quantity: 0, totalCostWen: 0, sources: [] };
     stock.quantity += quantity; stock.totalCostWen += batch.seedCostWen; stock.sources.push({ batchId: id, quantity, month: month(s), costWen: batch.seedCostWen });
@@ -145,6 +154,29 @@
     s.farming = Math.min(100, (s.farming ?? 0) + 1);
     window.NotificationEngine?.clear(s, n => n.type === 'asset' && n.objectId === 'farmland' && n.notificationId.endsWith(`harvest:${id}`));
     return { ok: true, message: `收获${crop.name}${quantity}份，已收入行囊；务农能力+1。` };
+  }
+  function settleHarvest(s, id, method = 'normal', random = Math.random) {
+    const batch = migrate(s).batches.find(b => b.id === id);
+    if (!batch || batch.harvested || stage(batch, month(s)) !== 'mature') return { ok: false, message: '这批作物尚未成熟或已经收获。' };
+    const situation = harvestEncounter(s, id, random);
+    if (!['normal', 'self', 'hire', 'neighbors'].includes(method)) return { ok: false, message: '收割方式无效。' };
+    const cost = method === 'hire' ? 300 : 0;
+    if (s.moneyWen < cost) return { ok: false, message: '现银不足，庄稼仍在田里。' };
+    const skillSuccess = method === 'self' && random() < Math.min(.9, .35 + ((s.farming ?? 0) + (s.diligence ?? 0)) / 250);
+    const sceneAdjustments = { ordinary: 0, bumper: .12, storm: -.16, birds: -.12, neighbors: .03, quality: .1 };
+    const mitigation = method === 'hire' && ['storm', 'birds'].includes(situation) ? .13 : 0;
+    const adjustment = (sceneAdjustments[situation] ?? 0) + mitigation + (skillSuccess ? .08 : 0) + (method === 'neighbors' ? .04 : 0);
+    const result = harvest(s, id, random, adjustment);
+    if (!result.ok) return result;
+    if (cost) { s.moneyWen -= cost; window.EconomyEngine.syncMoney(s); ledger(s, '雇人抢收', -cost); }
+    let neighborRecorded = false;
+    if (method === 'neighbors') {
+      const relationId = Object.keys(s.relationships ?? {}).find(id => s.socialPeople?.[id]) ?? window.SocialEngine?.ensurePersonForName(s, '田边乡邻');
+      if (relationId) { window.SocialEngine?.changeRelation(s, relationId, 1); window.SocialEngine?.addMemory(s, relationId, `harvest-help:${id}`, '曾帮忙收割田里的作物', 1); }
+      neighborRecorded = Boolean(relationId);
+    }
+    const sceneText = { ordinary: '这日天色平稳，收割顺利。', bumper: '田埂上穗实饱满，今年比预计多收了一些。', storm: '暴雨将至，你赶在雨前收下庄稼。', birds: '鸟兽曾啄食田边，余下的收成已经抢回。', neighbors: '邻里路过田头，帮着把收成搬回家。', quality: '这一批作物品相格外好，收割时大家都多看了几眼。' };
+    return { ...result, situation, message: `${sceneText[situation]}${result.message}${cost ? ` 雇工支出${format(cost)}。` : ''}${neighborRecorded ? ' 已记下邻里相助的人情。' : ''}` };
   }
   function ensureMarketPrices(s) {
     const market = s.economy?.market;
@@ -253,5 +285,5 @@
       { id: 'farm-wait', label: '暂时放弃并重选方向', result: '你没有付钱，也没有取得田地，可以重新决定今年的方向。', effects: {}, specialAction: { type: 'focus-reselect' } },
     ] };
   }
-  window.FarmEngine = { crops, migrate, owned, leased, activeLeases, planted, available, buyLand, grantAdLand, rentQuote, renew, stage, sow, advanceMonth, harvest, ensureMarketPrices, landUnitPrice, landPurchaseQuote, marketActivity, buySeeds, grantSeeds, sellCrop, renewalEvent, noLandEvent };
+  window.FarmEngine = { crops, migrate, owned, leased, activeLeases, planted, available, buyLand, grantAdLand, rent, rentQuote, renew, stage, sow, advanceMonth, harvest, harvestEncounter, settleHarvest, ensureMarketPrices, landUnitPrice, landPurchaseQuote, marketActivity, buySeeds, grantSeeds, sellCrop, renewalEvent, noLandEvent };
 })();

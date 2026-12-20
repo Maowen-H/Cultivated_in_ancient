@@ -1419,6 +1419,7 @@ function showSeedSowView(cropId) {
 }
 
 function openToolDrawer(category, title, trigger = null) {
+  window.GameDiagnostics?.record('drawer-open', currentGameState, { page: title });
   itemDialog.dataset.dirty = "false";
   lastDrawerTrigger = trigger ?? document.activeElement;
   itemDialogCategory.textContent = category;
@@ -1520,6 +1521,32 @@ function appendAssetOverview(target, { includeProjects = true } = {}) {
   ], "查看项目记录", () => showAssetsDrawer()));
 }
 
+function showHarvestDrawer(batchId) {
+  const state = currentGameState;
+  const batch = window.FarmEngine.migrate(state).batches.find(entry => entry.id === batchId);
+  const situation = window.FarmEngine.harvestEncounter(state, batchId);
+  if (!situation || !batch) { showFarmlandDrawer(); return; }
+  const settle = (method, button) => {
+    if (button?.disabled) return;
+    if (button) button.disabled = true;
+    const result = window.FarmEngine.settleHarvest(state, batchId, method);
+    window.GameDiagnostics?.record('harvest', state, { batchId, choice: method, success: result.ok });
+    if (result.ok) { platformService.scheduleAutoSave(state, 'farm_harvest'); renderEventStats(); }
+    showFarmlandDrawer();
+    showDrawerFeedback(result.message, itemDialogContent, result.ok ? 'success' : 'error');
+  };
+  if (situation === 'ordinary') { settle('normal'); return; }
+  platformService.scheduleAutoSave(state, 'farm_harvest_scene');
+  const descriptions = { bumper: '这一批作物长得格外饱满，收割时节到了。', storm: '乌云压到田边，眼看一场暴雨就要落下。', birds: '鸟兽正盯着熟透的作物，得尽快动手。', neighbors: '邻里经过田头，愿意搭把手。', quality: '这一批作物品相出众，值得仔细收下。' };
+  openToolDrawer('田产', `${window.FarmEngine.crops[batch.cropId].name}收获`);
+  itemDialogContent.append(drawerSection('收获情境', [descriptions[situation]], '田里已成熟'));
+  for (const [method, label] of [['self', '亲自组织收割'], ['hire', `雇人抢收 · ${formatWen(300)}`], ['neighbors', '请邻里搭把手'], ['normal', '照常收割']]) {
+    const button = makeItemDialogButton(label, () => settle(method, button), method === 'normal' ? 'secondary-button' : 'primary-button');
+    itemDialogContent.append(button);
+  }
+  itemDialogContent.append(makeItemDialogButton('暂不收割', showFarmlandDrawer, 'secondary-button'));
+}
+
 function showFarmlandDrawer() {
   const state = currentGameState, farm = window.FarmEngine.migrate(state), now = state.economy.calendar.monthsElapsed;
   openToolDrawer('家业详情', '田产与耕种');
@@ -1544,11 +1571,7 @@ function showFarmlandDrawer() {
     const care = batch.careBonus ? ` · 精心照料 · 预计收成+${Math.round(batch.careBonus * 100)}%` : '';
     const focusGain = Number.isInteger(batch.focusYear) && batch.focusYear === batch.plantedYear ? ' · 当年务农照料+8%' : '';
     plot.innerHTML = `<strong>${crop.icon} ${crop.name} · ${batch.acres}亩</strong><small>${stageText} · 第${batch.plantedMonth}个月播种 · 第${batch.matureMonth}个月成熟 · 种子成本${formatWen(batch.seedCostWen)} · 基础预计${batch.expectedYield}份${care}${focusGain}</small>`;
-    if (batch.stage === 'mature') plot.append(makeItemDialogButton('收获这批作物', () => {
-      const result = window.FarmEngine.harvest(state, batch.id);
-      if (result.ok) { platformService.scheduleAutoSave(state, 'farm_harvest'); renderEventStats(); }
-      showFarmlandDrawer(); showDrawerFeedback(result.message, itemDialogContent, result.ok ? 'success' : 'error');
-    }, 'primary-button'));
+    if (batch.stage === 'mature') plot.append(makeItemDialogButton('收获这批作物', () => showHarvestDrawer(batch.id), 'primary-button'));
     plots.append(plot);
   }
   itemDialogContent.append(plots);
@@ -2347,7 +2370,7 @@ function applySpecialAction(option) {
   }
   if (action.type === "annual-reward-market") {
     injectRewardMarketOffer(action.catalogId);
-    currentGameState.annualGoal.rewarded = true;
+    if (currentGameState.annualGoal) currentGameState.annualGoal.rewarded = true;
     return ["新的机会已加入市集与来客，可在家业或后续阶段查看。"];
   }
   if (action.type === "redeem-ancestral-home") {
@@ -2497,6 +2520,7 @@ function trapImportantFocus(event) {
 
 function resolveEventOption(option) {
   if (!eventResult.hidden || stageTransitioning) return;
+  window.GameDiagnostics?.record('event-choice', currentGameState, { eventId: currentEvent?.id, choice: option.id });
   stageModal.classList.add("event-card--processing");
   eventOptions.querySelectorAll("button").forEach((button) => { button.disabled = true; });
   if (currentGameState.eventSchedule.stageState === "year_start_focus") {
@@ -2561,7 +2585,7 @@ function resolveEventOption(option) {
   if (personalityNotice) feedback.notices.push(personalityNotice);
   if (isEstablishmentStage()) feedback.notices.push(...window.FamilyLife.record(currentGameState, currentEvent, option));
   feedback.notices.push(...specialNotices);
-  if (currentEvent.id.startsWith("annual-reward-")) currentGameState.annualGoal.rewarded = true;
+  if (currentEvent.id.startsWith("annual-reward-") && currentGameState.annualGoal) currentGameState.annualGoal.rewarded = true;
   progressionEngine.updateAnnualGoal(currentGameState, currentEvent);
   if (isEstablishmentStage()) establishmentEngine.updateStageGoal(currentGameState, currentEvent);
   const activeGoal = getGoalConfig();
@@ -2615,6 +2639,7 @@ function resolveEventOption(option) {
 }
 
 function renderEvent({ focus = true } = {}) {
+  window.GameDiagnostics?.record('event-render', currentGameState, { eventId: currentEvent?.id });
   if(currentGameState.activeEvent?.id!==currentEvent.id)currentGameState.activeEventResolved=false;
   if (currentEvent && currentGameState?.economy && !currentGameState.activeEventResolved) window.NotificationEngine.add(currentGameState, "life", currentEvent.id, `choice:${currentGameState.economy.calendar.monthsElapsed}`);
   currentGameState.activeEvent=currentEvent;
@@ -2926,10 +2951,12 @@ function prepareYearEndQueue() {
 }
 
 function renderNextStageEvent() {
-  currentEvent = currentGameState.eventSchedule.stageQueue.shift();
+  const queue = currentGameState.eventSchedule.stageQueue;
+  currentEvent = queue[0];
   if (!currentEvent) currentEvent = makeFallbackEvent(currentGameState.eventSchedule.stageState);
   currentGameState.activeEventResolved=false;
   renderEvent();
+  if (queue.length) queue.shift();
 }
 
 function beginYear() {
@@ -3022,6 +3049,7 @@ function updateStageButton() {
 }
 
 function advanceStageAfterResult() {
+  window.GameDiagnostics?.record('stage-advance', currentGameState, { eventId: currentEvent?.id });
   currentGameState.activeEvent=null;
   currentGameState.activeEventResolved=false;
   if (currentGameState.focusReselectPending) {
@@ -3457,6 +3485,10 @@ nextEventButton.addEventListener("click", () => {
   nextEventButton.disabled = true;
   try {
     advanceStageAfterResult();
+  } catch (error) {
+    window.GameDiagnostics?.record('stage-error', currentGameState, { error: error.stack ?? String(error) });
+    nextEventButton.disabled = false;
+    throw error;
   } finally {
     stageTransitioning = false;
   }
@@ -3539,6 +3571,7 @@ stageGoalCard.addEventListener("click", () => { if (currentGameState) showGoalDe
 document.addEventListener("keydown", trapImportantFocus, true);
 
 itemDialog.addEventListener("close", () => {
+  window.GameDiagnostics?.record('drawer-close', currentGameState);
   itemDialog.dataset.dirty = "false";
   if (currentGameState && !eventScreen.hidden) {
     renderEventStats();
