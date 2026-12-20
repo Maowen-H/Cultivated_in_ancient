@@ -1,5 +1,5 @@
 (function () {
-  const SAVE_VERSION = 9;
+  const SAVE_VERSION = 10;
   function migrateSaveV2ToV3(save, options = {}) {
     const state = save.gameState ?? save;
     return { ...save, saveVersion: 3, gameState: state,
@@ -29,6 +29,9 @@
     return createSave(save.gameState??save,{...options,platform:options.platform??save.platform,playerId:options.playerId??save.playerId,slotId:options.slotId??save.slotId,createdAt:save.createdAt,updatedAt:save.updatedAt});
   }
   function migrateSaveV8ToV9(save, options={}) {
+    return createSave(save.gameState??save,{...options,platform:options.platform??save.platform,playerId:options.playerId??save.playerId,slotId:options.slotId??save.slotId,createdAt:save.createdAt,updatedAt:save.updatedAt});
+  }
+  function migrateSaveV9ToV10(save, options={}) {
     return createSave(save.gameState??save,{...options,platform:options.platform??save.platform,playerId:options.playerId??save.playerId,slotId:options.slotId??save.slotId,createdAt:save.createdAt,updatedAt:save.updatedAt});
   }
   const LOCAL_SAVE_KEY = "cultivated_in_ancient:auto_save";
@@ -88,7 +91,7 @@
     window.PersonalityEngine?.migrate(state);
     state.economy.pendingInvestments??=[];
     for(const investment of state.economy.pendingInvestments)investment.history??=[];
-    state.saveVersion=9;
+    state.saveVersion=10;
     const now = new Date().toISOString();
     const createdAt = isoDate(options.createdAt, now);
     const updatedAt = isoDate(options.updatedAt, now);
@@ -113,7 +116,7 @@
   function migrateSave(oldSave, options = {}) {
     if (!oldSave || typeof oldSave !== "object") return null;
     const rawState = oldSave.gameState && typeof oldSave.gameState === "object" ? oldSave.gameState : oldSave;
-    const migrated = Number(oldSave.saveVersion) === 8 ? migrateSaveV8ToV9(oldSave,options) : Number(oldSave.saveVersion) === 7 ? migrateSaveV7ToV8(oldSave,options) : Number(oldSave.saveVersion) === 6 ? migrateSaveV6ToV7(oldSave,options) : Number(oldSave.saveVersion) === 5 ? migrateSaveV5ToV6(oldSave,options) : Number(oldSave.saveVersion) === 4 ? migrateSaveV4ToV5(oldSave,options) : Number(oldSave.saveVersion) === 2
+    const migrated = Number(oldSave.saveVersion) === 9 ? migrateSaveV9ToV10(oldSave,options) : Number(oldSave.saveVersion) === 8 ? migrateSaveV8ToV9(oldSave,options) : Number(oldSave.saveVersion) === 7 ? migrateSaveV7ToV8(oldSave,options) : Number(oldSave.saveVersion) === 6 ? migrateSaveV6ToV7(oldSave,options) : Number(oldSave.saveVersion) === 5 ? migrateSaveV5ToV6(oldSave,options) : Number(oldSave.saveVersion) === 4 ? migrateSaveV4ToV5(oldSave,options) : Number(oldSave.saveVersion) === 2
       ? migrateSaveV3ToV4(migrateSaveV2ToV3(oldSave, options), options)
       : Number(oldSave.saveVersion) === 3
         ? migrateSaveV3ToV4(oldSave, options)
@@ -142,7 +145,7 @@
     checksumFor,
     createSave,
     createSummary,
-    migrateSave, migrateSaveV2ToV3, migrateSaveV3ToV4, migrateSaveV4ToV5, migrateSaveV5ToV6, migrateSaveV6ToV7, migrateSaveV7ToV8, migrateSaveV8ToV9,
+    migrateSave, migrateSaveV2ToV3, migrateSaveV3ToV4, migrateSaveV4ToV5, migrateSaveV5ToV6, migrateSaveV6ToV7, migrateSaveV7ToV8, migrateSaveV8ToV9, migrateSaveV9ToV10,
     verifySave,
   };
   window.migrateSave = migrateSave;

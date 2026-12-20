@@ -2035,3 +2035,4 @@ h1, h2, h3 { color: var(--ink); letter-spacing: .025em; }
 .farm-plot--mature { background: #efcf79; border-color: #a5643f; }
 .farm-plot button, .market-offer button { min-height: 44px; touch-action: manipulation; }
 .market-offer input, .drawer-section input, .drawer-section select { min-height: 44px; max-width: 7rem; }
+.event-option .event-option-note { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

@@ -20,6 +20,7 @@
     farm.everFarming ??= s.annualFocus === 'farming' || (s.hiddenTendencies ?? []).some(t => t.key === 'farming');
     farm.adLandClaimed ??= false;
     farm.marketPrices ??= {};
+    farm.firstLandDiscountUsed = Boolean(farm.firstLandDiscountUsed || Object.values(s.assets ?? {}).some(a => a.type === 'field' && (a.history ?? []).some(entry => /购入|购置/.test(entry.label ?? ''))) || (s.economy?.ledger ?? []).some(entry => /购入田地|购置.*田|出售.*田/.test(entry.label ?? '')));
     farm.ownedAcres = Object.values(s.assets ?? {}).filter(a => a.type === 'field' && (a.ownership ?? 'owned') === 'owned').reduce((total, a) => total + Math.max(1, a.quantity ?? 1), 0);
     return farm;
   }
@@ -32,20 +33,23 @@
     window.EconomyEngine.recordLedger(s, { type: 'farm', year: s.demoYear, month: s.economy.calendar.month, absoluteMonth: month(s), label, lines, income: Math.max(0, amount), expense: Math.max(0, -amount), net: amount });
   }
   function buyLand(s, acres, unitWen) {
-    if (!Number.isSafeInteger(acres) || acres < 1 || acres > 20 - owned(s) || !Number.isSafeInteger(unitWen) || unitWen <= 0) return { ok: false, message: '购买亩数或报价无效。' };
-    const total = acres * unitWen;
+    const quote = landPurchaseQuote(s, acres);
+    if (!quote || unitWen !== quote.firstUnitWen) return { ok: false, message: '购买亩数或报价已变化，请重新确认。' };
+    const total = quote.totalWen;
     if (s.moneyWen < total) return { ok: false, message: '现银不足。' };
     for (let i = 0; i < acres; i++) {
       let id; do { id = `field-${month(s)}-${++s.economy.assetSequence}`; } while (s.assets[id]);
-      const asset = window.EconomyEngine.createAsset(window.ECONOMY_CONFIG.assets.field, id, { name: '家田', quantity: 1, acquisitionCost: unitWen, purchasePrice: unitWen, acquiredMonth: month(s), ownership: 'owned', costVerified: true });
-      asset.history.push({ month: month(s), label: '购入自有田地', costWen: unitWen });
+      const price = i === 0 ? quote.firstUnitWen : quote.regularUnitWen;
+      const asset = window.EconomyEngine.createAsset(window.ECONOMY_CONFIG.assets.field, id, { name: '家田', quantity: 1, acquisitionCost: price, purchasePrice: price, acquiredMonth: month(s), ownership: 'owned', costVerified: true });
+      asset.history.push({ month: month(s), label: '购入自有田地', costWen: price });
       s.assets[id] = asset;
     }
     s.moneyWen -= total;
+    migrate(s).firstLandDiscountUsed = true;
     window.EconomyEngine.syncMoney(s);
     window.AssetEngine.syncLand(s);
     migrate(s);
-    ledger(s, `购入田地${acres}亩`, -total, [{ label: `田地${acres}亩 × ${format(unitWen)}`, amount: -total }]);
+    ledger(s, `购入田地${acres}亩`, -total, [{ label: `田地${acres}亩`, amount: -total }]);
     return { ok: true, message: `购入${acres}亩田地，共付${format(total)}；现有自有田地${owned(s)}亩。` };
   }
   function grantAdLand(s, rewardId) {
@@ -60,7 +64,7 @@
   }
   function rent(s, acres, years) {
     if (!Number.isSafeInteger(acres) || acres < 1 || acres > 8 || ![1, 3].includes(years)) return { ok: false, message: '租赁期限或亩数无效。' };
-    const cost = acres * years * 2400;
+    const cost = rentQuote(acres, years);
     if (s.moneyWen < cost) return { ok: false, message: '现银不足。' };
     const farm = migrate(s), id = `lease:${month(s)}:${++farm.sequence}`;
     farm.leases.push({ id, acres, startMonth: month(s), endMonth: month(s) + years * 12, prepaidWen: cost, status: 'active', renewalNotified: false, renewedFrom: null });
@@ -71,7 +75,7 @@
   function renew(s, id, years) {
     const lease = migrate(s).leases.find(l => l.id === id && l.status === 'active' && l.endMonth > month(s));
     if (!lease || ![1, 3].includes(years)) return { ok: false, message: '租约已失效。' };
-    const cost = lease.acres * years * 2400;
+    const cost = rentQuote(lease.acres, years);
     if (s.moneyWen < cost) return { ok: false, message: '现银不足。' };
     s.moneyWen -= cost; window.EconomyEngine.syncMoney(s);
     lease.endMonth += years * 12; lease.prepaidWen += cost; lease.renewalNotified = false;
@@ -85,7 +89,9 @@
   }
   function sow(s, cropId, acres) {
     const crop = crops[cropId], farm = migrate(s), elapsed = month(s);
-    if (!crop || s.age < crop.minAge || !Number.isSafeInteger(acres) || acres < 1 || (s.age < 24 && acres !== 1) || acres > available(s)) return { ok: false, message: '作物或可用田亩不符合播种条件。' };
+    if (owned(s) + leased(s) <= 0) return { ok: false, message: '尚无田地，请先购买或租赁田地。' };
+    if (!crop || s.age < crop.minAge || !Number.isSafeInteger(acres) || acres < 1 || (s.age < 24 && acres !== 1)) return { ok: false, message: '作物或播种亩数不符合当前年龄条件。' };
+    if (acres > available(s)) return { ok: false, message: `空闲田地只有${available(s)}亩，请减少播种亩数。` };
     if (s.age < 24 && farm.batches.some(b => !b.harvested)) return { ok: false, message: '目前只能照看一块田，收获后再播下一批。' };
     if ((farm.seeds[cropId] ?? 0) < acres) return { ok: false, message: '种子不足，请先到市集购买。' };
     const active = farm.batches.filter(b => !b.harvested);
@@ -106,7 +112,7 @@
     if (remaining) return { ok: false, message: '租约剩余时间不足以让作物成熟。' };
     farm.seeds[cropId] -= acres;
     const seedCostWen = (farm.seedCostWen?.[cropId] ?? 0) * acres;
-    const batch = { id: `crop:${++farm.sequence}`, cropId, acres, landUse: { owned: ownedUse, leases: leaseUse }, plantedMonth: elapsed, matureMonth: elapsed + crop.months, stage: 'sown', seedCostWen, expectedYield: acres * crop.yield, actualYield: null, harvested: false };
+    const batch = { id: `crop:${++farm.sequence}`, cropId, acres, landUse: { owned: ownedUse, leases: leaseUse }, plantedMonth: elapsed, plantedYear: s.demoYear, focusYear: s.annualFocus === 'farming' ? s.demoYear : null, matureMonth: elapsed + crop.months, stage: 'sown', seedCostWen, expectedYield: acres * crop.yield, actualYield: null, harvested: false };
     farm.batches.push(batch);
     window.FamilyLife?.noteTendency(s, 'farming');
     return { ok: true, batch, message: `${crop.name}已播种${acres}亩，使用${acres}份种子，约${crop.months}个月后成熟。` };
@@ -128,7 +134,10 @@
     if (!batch || batch.harvested || stage(batch, month(s)) !== 'mature') return { ok: false, message: '这批作物尚未成熟或已经收获。' };
     const rumor = (s.economy.rumors ?? []).some(r => r.id === 'late-rain' && r.revealed && r.severity === 'severe') ? .82 : 1;
     const skill = 1 + Math.min(.18, (s.farming ?? 0) / 400) + Math.min(.08, (s.diligence ?? 0) / 800);
-    const quantity = Math.max(1, Math.round(batch.expectedYield * skill * rumor * (.88 + random() * .24)));
+    const focusBonus = Number.isInteger(batch.focusYear) && batch.focusYear === batch.plantedYear ? .08 : 0;
+    const careBonus = Math.min(.15, batch.careBonus ?? 0);
+    const weather = rumor < 1 ? Math.min(1, rumor + (focusBonus ? .05 : 0) + Math.min(.15, batch.disasterMitigation ?? 0)) : rumor;
+    const quantity = Math.max(1, Math.round(batch.expectedYield * skill * weather * (1 + focusBonus + careBonus) * (.88 + random() * .24)));
     batch.actualYield = quantity; batch.harvested = true; batch.harvestMonth = month(s); batch.stage = 'harvested';
     const stock = farm.harvestInventory[batch.cropId] ?? { quantity: 0, totalCostWen: 0, sources: [] };
     stock.quantity += quantity; stock.totalCostWen += batch.seedCostWen; stock.sources.push({ batchId: id, quantity, month: month(s), costWen: batch.seedCostWen });
@@ -142,7 +151,14 @@
     if (!market?.active) return null;
     migrate(s);
     const key = String(market.triggeredCount);
-    if (s.farm.marketPrices[key]) return s.farm.marketPrices[key];
+    if (s.farm.marketPrices[key]) {
+      const saved = s.farm.marketPrices[key];
+      if (!saved.regularLandUnitWen) {
+        saved.regularLandUnitWen = saved.landUnitWen;
+        if (!s.farm.firstLandDiscountUsed) saved.landUnitWen = Math.round(3000 * (s.identityKey === 'freeholder' ? .96 : s.identityKey === 'merchant-branch' ? 1.04 : 1));
+      }
+      return saved;
+    }
     const currentMonth = s.economy.calendar.month;
     const rumor = s.economy.rumors ?? [];
     const dry = rumor.some(r => r.id === 'late-rain' && r.revealed && r.severity !== 'false');
@@ -150,7 +166,8 @@
     const road = rumor.some(r => r.id === 'trade-road-break' && r.revealed && r.severity !== 'false');
     const ownedCount = owned(s);
     const region = s.identityKey === 'freeholder' ? .96 : s.identityKey === 'merchant-branch' ? 1.04 : 1;
-    const landUnitWen = Math.round(18000 * region * (1 + Math.min(.3, ownedCount * .025)) * (dry ? 1.08 : 1) * (.96 + Math.random() * .08));
+    const regularLandUnitWen = Math.round(18000 * region * (1 + Math.min(.3, ownedCount * .025)) * (dry ? 1.08 : 1) * (.96 + Math.random() * .08));
+    const landUnitWen = s.farm.firstLandDiscountUsed ? regularLandUnitWen : Math.round(3000 * region * (dry ? 1.08 : 1));
     const seeds = {}, produce = {}, seedStock = {};
     for (const [id, crop] of Object.entries(crops)) {
       seeds[id] = Math.max(1, Math.round(crop.seedWen * (.95 + Math.random() * .1)));
@@ -159,13 +176,29 @@
       const event = (dry && ['wheat', 'rice', 'greens'].includes(id) ? 1.2 : 1) * (epidemic && id === 'herbs' ? 1.24 : 1) * (road ? .9 : 1);
       produce[id] = Math.max(1, Math.min(crop.unitWen * 1.7, Math.round(crop.unitWen * season * event * (1 + Math.min(.12, (s.commerce ?? 0) / 500)) * (.92 + Math.random() * .16))));
     }
-    return s.farm.marketPrices[key] = { landUnitWen, seeds, produce, seedStock, month: month(s), marketVisit: market.triggeredCount };
+    return s.farm.marketPrices[key] = { landUnitWen, regularLandUnitWen, seeds, produce, seedStock, month: month(s), marketVisit: market.triggeredCount };
   }
   function landUnitPrice(s) {
-    if (s.economy?.market?.active) return ensureMarketPrices(s).landUnitWen;
+    if (s.economy?.market?.active) { const price = ensureMarketPrices(s); return migrate(s).firstLandDiscountUsed ? (price.regularLandUnitWen ?? price.landUnitWen) : price.landUnitWen; }
     const dry = (s.economy?.rumors ?? []).some(r => r.id === 'late-rain' && r.revealed && r.severity !== 'false');
     const region = s.identityKey === 'freeholder' ? .96 : s.identityKey === 'merchant-branch' ? 1.04 : 1;
-    return Math.round(18000 * region * (1 + Math.min(.3, owned(s) * .025)) * (dry ? 1.08 : 1));
+    return migrate(s).firstLandDiscountUsed ? Math.round(18000 * region * (1 + Math.min(.3, owned(s) * .025)) * (dry ? 1.08 : 1)) : Math.round(3000 * region * (dry ? 1.08 : 1));
+  }
+  function landPurchaseQuote(s, acres) {
+    if (!Number.isSafeInteger(acres) || acres < 1 || acres > 20 - owned(s)) return null;
+    const firstUnitWen = landUnitPrice(s);
+    const regularUnitWen = s.economy?.market?.active ? (ensureMarketPrices(s).regularLandUnitWen ?? ensureMarketPrices(s).landUnitWen) : Math.round(18000 * (s.identityKey === 'freeholder' ? .96 : s.identityKey === 'merchant-branch' ? 1.04 : 1) * (1 + Math.min(.3, owned(s) * .025)) * ((s.economy?.rumors ?? []).some(r => r.id === 'late-rain' && r.revealed && r.severity !== 'false') ? 1.08 : 1));
+    return { firstUnitWen, regularUnitWen, totalWen: firstUnitWen + (acres - 1) * regularUnitWen };
+  }
+  const rentQuote = (acres, years) => acres * years * 500;
+  function grantSeeds(s, cropId, quantity, totalCostWen = 0, source = '剧情获得') {
+    const farm = migrate(s), existing = farm.seeds[cropId] ?? 0;
+    if (!crops[cropId] || !Number.isSafeInteger(quantity) || quantity < 1) return false;
+    farm.seeds[cropId] = existing + quantity;
+    farm.seedCostWen ??= {};
+    farm.seedCostWen[cropId] = Math.round(((farm.seedCostWen[cropId] ?? 0) * existing + totalCostWen) / farm.seeds[cropId]);
+    farm.seedSources ??= {}; farm.seedSources[cropId] = source;
+    return true;
   }
   function buySeeds(s, cropId, quantity) {
     const price = ensureMarketPrices(s), crop = crops[cropId], farm = migrate(s);
@@ -197,27 +230,28 @@
     ledger(s, `市集出售${crop.name}`, total, [{ label: `出售数量 ${quantity}`, amount: 0 }, { label: `成交单价 ${format(unit)}`, amount: 0 }, { label: `总收入`, amount: total }]);
     return { ok: true, message: `出售${crop.name}${quantity}份，单价${format(unit)}，收入${format(total)}。` };
   }
-  function renewalEvent(s) {
-    const lease = activeLeases(s).find(l => !l.renewalNotified && l.endMonth - month(s) <= 6);
+  function renewalEvent(s, leaseId = null) {
+    const lease = activeLeases(s).find(l => (!leaseId || l.id === leaseId) && !l.renewalNotified && l.endMonth - month(s) <= 6);
     if (!lease) return null;
     window.NotificationEngine?.add(s, 'asset', lease.id, `renewal:${lease.endMonth}`);
     return { id: `farm-renewal:${lease.id}`, category: '租田', title: '租约将满', description: `租田${lease.acres}亩还剩${lease.endMonth - month(s)}个月，田主来问你是否续租。`, options: [
-      { id: 'farm-renew-one', label: `续租一年（${format(lease.acres * 2400)}）`, result: '你与田主续写了契书。', effects: {}, specialAction: { type: 'farm-renew', leaseId: lease.id, years: 1 } },
-      { id: 'farm-renew-three', label: `续租三年（${format(lease.acres * 7200)}）`, result: '你预付了三年租金。', effects: {}, specialAction: { type: 'farm-renew', leaseId: lease.id, years: 3 } },
+      { id: 'farm-renew-one', label: `续租一年（${format(rentQuote(lease.acres, 1))}）`, result: '你与田主续写了契书。', effects: {}, specialAction: { type: 'farm-renew', leaseId: lease.id, years: 1 } },
+      { id: 'farm-renew-three', label: `续租三年（${format(rentQuote(lease.acres, 3))}）`, result: '你预付了三年租金。', effects: {}, specialAction: { type: 'farm-renew', leaseId: lease.id, years: 3 } },
       { id: 'farm-renew-buy', label: '商量购买自有田地', result: '田主报出当前田价，是否成交仍由你决定。', effects: {}, specialAction: { type: 'farm-buy', acres: 1 } },
       { id: 'farm-renew-leave', label: '租期结束后交还田地', result: '你把交田日期记下，租金不会再次扣除。', effects: {}, specialAction: { type: 'farm-no-renew', leaseId: lease.id } },
     ] };
   }
-  function noLandEvent(s) {
-    if (s.age < 15 || s.age > 23 || owned(s) + leased(s) > 0 || migrate(s).noLandPrompted) return null;
+  function noLandEvent(s, refresh = false) {
+    if (s.age < 15 || s.age > 23 || owned(s) + leased(s) > 0 || (migrate(s).noLandPrompted && !refresh)) return null;
     s.farm.noLandPrompted = true;
     const unit = landUnitPrice(s);
     return { id: `farm-no-land:${s.demoYear}`, category: '务农', title: '无田可耕', description: '你想下田试种，眼下却没有可用的田。牙人给出了买田与预付租金的报价。', options: [
       { id: 'farm-buy-one', label: `购买1亩田（${format(unit)}）`, result: '田契写明了亩数与价钱。', effects: {}, specialAction: { type: 'farm-buy', acres: 1 } },
-      { id: 'farm-rent-one', label: `租1亩一年（${format(2400)}）`, result: '你预付租金，拿到一年的耕种权。', effects: {}, specialAction: { type: 'farm-rent', acres: 1, years: 1 } },
-      { id: 'farm-rent-more', label: `租2亩一年（${format(4800)}）`, result: '你预付租金，拿到两亩地的耕种权。', effects: {}, specialAction: { type: 'farm-rent', acres: 2, years: 1 } },
-      { id: 'farm-wait', label: '暂时放弃本次耕种', result: '你先记下牙人的住处，往后仍可再谈。', effects: {} },
+      { id: 'farm-rent-one', label: `租1亩一年（${format(rentQuote(1, 1))}）`, result: '你预付租金，拿到一年的耕种权。', effects: {}, specialAction: { type: 'farm-rent', acres: 1, years: 1 } },
+      { id: 'farm-rent-more', label: `租2亩一年（${format(rentQuote(2, 1))}）`, result: '你预付租金，拿到两亩地的耕种权。', effects: {}, specialAction: { type: 'farm-rent', acres: 2, years: 1 } },
+      { id: 'farm-help', label: '替人帮耕，领工钱', result: '你帮邻家整田除草，按日领得工钱。', effects: {}, specialAction: { type: 'focus-help-farm' } },
+      { id: 'farm-wait', label: '暂时放弃并重选方向', result: '你没有付钱，也没有取得田地，可以重新决定今年的方向。', effects: {}, specialAction: { type: 'focus-reselect' } },
     ] };
   }
-  window.FarmEngine = { crops, migrate, owned, leased, activeLeases, planted, available, buyLand, grantAdLand, rent, renew, stage, sow, advanceMonth, harvest, ensureMarketPrices, landUnitPrice, marketActivity, buySeeds, sellCrop, renewalEvent, noLandEvent };
+  window.FarmEngine = { crops, migrate, owned, leased, activeLeases, planted, available, buyLand, grantAdLand, rentQuote, renew, stage, sow, advanceMonth, harvest, ensureMarketPrices, landUnitPrice, landPurchaseQuote, marketActivity, buySeeds, grantSeeds, sellCrop, renewalEvent, noLandEvent };
 })();

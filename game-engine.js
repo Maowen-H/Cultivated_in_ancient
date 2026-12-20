@@ -267,7 +267,7 @@
 
   function migrateState(state) {
     if (!state || typeof state !== "object") return state;
-    state.stateVersion = 5;
+    state.stateVersion = 6;
     state.saveVersion = Math.max(2, Number(state.saveVersion) || 0);
     state.farming = Number.isFinite(state.farming) ? state.farming : 0;
     state.baseAbilities = { farming: state.baseAbilities?.farming ?? Math.min(8, Math.max(3, state.farming || 3)), ...(state.baseAbilities ?? {}) };
@@ -317,6 +317,15 @@
     }
     window.LongProjectEngine?.migrate(state);
     window.FarmEngine?.migrate(state);
+    window.FocusEngine?.migrate(state);
+    if (state.activeEvent && !state.activeEventResolved && state.eventSchedule?.stageState === 'year_start_focus' && state.activeEvent.id?.startsWith('annual-focus-')) state.activeEvent = window.FocusEngine.choiceEvent(state);
+    if (state.activeEvent && !state.activeEventResolved && state.activeEvent.id?.startsWith('farm-no-land:')) state.activeEvent = window.FarmEngine.noLandEvent(state, true) ?? state.activeEvent;
+    if (state.activeEvent && !state.activeEventResolved && state.activeEvent.id?.startsWith('farm-renewal:')) state.activeEvent = window.FarmEngine.renewalEvent(state, state.activeEvent.id.slice('farm-renewal:'.length)) ?? state.activeEvent;
+    if (Array.isArray(state.eventSchedule?.stageQueue)) state.eventSchedule.stageQueue = state.eventSchedule.stageQueue.map(event => {
+      if (event.id?.startsWith('farm-no-land:')) return window.FarmEngine.noLandEvent(state, true);
+      if (event.id?.startsWith('farm-renewal:')) return window.FarmEngine.renewalEvent(state, event.id.slice('farm-renewal:'.length));
+      return event;
+    }).filter(Boolean);
     if (state.economy?.market?.active && !state.economy.market.offers.length && !window.FarmEngine?.marketActivity(state)) state.economy.market.active = false;
     window.NotificationEngine?.migrate(state);
     state.reputationHistory = Array.isArray(state.reputationHistory) ? state.reputationHistory : [];

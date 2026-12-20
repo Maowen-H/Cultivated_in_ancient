@@ -137,7 +137,7 @@
       const delivery=p.deliveries+1,cost=cfg().supply.deliveryCostWen;
       if(state.moneyWen<cost){p.pendingDecision={id:`${p.id}:shortfall:${delivery}`,type:'shortfall',createdMonth:month(state)};p.status='awaitingDecision';history(state,p,'本次交货缺少周转钱，等你决定如何处理。');return;}
       post(state,p,`${p.id}:cycle:${p.cycle}:delivery-cost:${delivery}`,-cost,`第${p.cycle}期第${delivery}次交货用度`);
-      const payment=cfg().supply.deliveryPaymentWen;
+      const payment=cfg().supply.deliveryPaymentWen+(p.focusSupportUntil>month(state)?100:0);
       if(random()<cfg().supply.latePaymentChance){
         p.pendingReceivables.push({id:`${p.id}:cycle:${p.cycle}:delivery-payment:${delivery}`,amountWen:payment,dueMonth:month(state)+1,paid:false});
         history(state,p,`第${delivery}次货已交付，${format(payment)}货款约下月到账；这是待收款，不是损失。`,'delay');
@@ -169,11 +169,11 @@
     const c=cfg().tradeRoute,relation=state.relationships?.[p.partnerId]?.value??0;
     const informed=state.flags?.['audited-route-ledger']||state.items?.['route-notes'];
     const disrupted=state.economy.rumors?.some(r=>r.id==='trade-road-break'&&r.revealed&&r.severity==='severe');
-    const lossChance=Math.max(0.08,Math.min(0.5,c.baseLossChance-(state.commerce??0)*0.002-relation*0.01-(informed?0.07:0)-(p.prepared?0.08:0)+(disrupted?0.13:0)));
+    const lossChance=Math.max(0.08,Math.min(0.5,c.baseLossChance-(state.commerce??0)*0.002-relation*0.01-(informed?0.07:0)-(p.prepared?0.08:0)-(p.focusNegotiated?0.03:0)+(disrupted?0.13:0)));
     const rare=p.outcomeRoll<c.rareLossChance* (p.prepared?0.5:1);
     const small=!rare&&p.outcomeRoll<lossChance;
     p.outcomeKind=rare?'rareLoss':small?'smallLoss':'profit';
-    p.outcomeWen=p.investedWen+(rare?-c.rareLossWen:small?-c.smallLossWen:c.normalProfitWen+Math.min(800,Math.round((state.commerce??0)*10)));
+    p.outcomeWen=p.investedWen+(rare?-c.rareLossWen:small?-c.smallLossWen:c.normalProfitWen+Math.min(800,Math.round((state.commerce??0)*10))+(p.focusNegotiated?200:0));
     return p.outcomeWen;
   }
   function routeTick(state,p,random){
