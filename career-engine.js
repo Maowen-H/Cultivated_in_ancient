@@ -21,10 +21,13 @@
     const pool = available(state);
     if (!pool.length) return null;
     const job = pool[Math.floor(Math.random() * pool.length)];
+    const wage = window.ECONOMY_CONFIG.development.careerIncome[job.id] ?? job.monthlyIncome;
+    const currentWage = state.householdMembers?.protagonist?.baseMonthlyIncome ?? 500;
+    const difference = wage - currentWage;
     return { id: `career-${job.id}-${state.demoYear}`, category: "谋生机会", title: `有人邀你做${job.name}`,
-      description: `${job.text} 职业：${job.name}；月薪${window.MoneyUtils.formatWen(window.ECONOMY_CONFIG.development.careerIncome[job.id] ?? job.monthlyIncome)}；条件：${job.stat}至少${job.minimum}${job.reputation ? `、声望至少${job.reputation}` : ""}${job.asset ? "、须有铺面" : ""}；比当前月收入${(window.ECONOMY_CONFIG.development.careerIncome[job.id] ?? job.monthlyIncome) >= (state.householdMembers?.protagonist?.baseMonthlyIncome ?? 500) ? "增加" : "减少"}${window.MoneyUtils.formatWen(Math.abs((window.ECONOMY_CONFIG.development.careerIncome[job.id] ?? job.monthlyIncome) - (state.householdMembers?.protagonist?.baseMonthlyIncome ?? 500)))}；接受后替换当前工作。`, actorScope: "protagonist",
+      description: `${job.text} 月薪${window.MoneyUtils.formatWen(wage)}，比当前月收入${difference >= 0 ? "增加" : "减少"}${window.MoneyUtils.formatWen(Math.abs(difference))}。接受后将替换当前工作。`, actorScope: "protagonist",
       options: [
-        { id: "accept-career", label: `接受${job.name}的差事`, result: "你把这份工作接了下来，往后的日常营生有了新安排。", effects: {}, tendency: job.stat === "farming" ? "farming" : job.stat === "intellect" ? "study" : "business", specialAction: { type: "career-accept", careerId: job.id } },
+        { id: "accept-career", label: `接受${job.name}的差事`, hint: "把握：高", result: "你把这份工作接了下来，往后的日常营生有了新安排。", effects: {}, tendency: job.stat === "farming" ? "farming" : job.stat === "intellect" ? "study" : "business", specialAction: { type: "career-accept", careerId: job.id } },
         { id: "decline-career", label: "婉拒，继续眼下的生活", result: "你谢过来人，仍照原来的步子经营家事。", effects: {}, specialAction: { type: "career-decline" } },
       ] };
   }

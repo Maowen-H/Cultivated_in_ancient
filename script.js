@@ -2225,13 +2225,13 @@ function optionIsDangerous(option) {
 }
 
 function optionHint(option) {
+  if (option.hint) return option.hint;
   if (option.skillCheck) {
     const current = currentGameState[option.skillCheck.stat] ?? 0;
     const chance = isEstablishmentStage()
       ? window.FamilyLife.successChance(currentGameState, currentEvent, option)
       : Math.max(0.15, Math.min(0.95, option.skillCheck.baseChance + (current - option.skillCheck.suggested) * 0.025));
-    if (isEstablishmentStage()) return `把握：${chance >= 0.65 ? "高" : chance >= 0.45 ? "中" : "低"}`;
-    return `建议${statLabels[option.skillCheck.stat]}：${option.skillCheck.suggested}｜当前：${current}｜成功率：${Math.round(chance * 100)}%`;
+    return `把握：${chance >= 0.65 ? "高" : chance >= 0.45 ? "中" : "低"}`;
   }
   if (optionIsDangerous(option)) return "这项选择带有明确风险";
   if (/亲自|调查|查看|询问|研究/.test(option.label)) return "可能获得相关信息或经历";
@@ -2249,7 +2249,7 @@ function conditionFailureReason(option) {
   }
   if (conditions.minStats?.money !== undefined && currentGameState.money < conditions.minStats.money) return "银钱不足";
   const missingAbility = Object.entries(conditions.minStats ?? {}).find(([stat, minimum]) => stat !== "money" && (currentGameState[stat] ?? 0) < minimum);
-  if (missingAbility) return `${statLabels[missingAbility[0]] ?? missingAbility[0]}需要达到 ${missingAbility[1]}`;
+  if (missingAbility) return "当前尚难办成";
   if (conditions.relations) return "人物关系尚未达到要求";
   if (conditions.lacksDiseases?.length) return "当前身体状态不适合";
   return "条件尚未满足";
@@ -2481,10 +2481,8 @@ function renderEvent({ focus = true } = {}) {
     if (hint) {
       const detail = document.createElement("small");
       detail.textContent = hint;
-      if (isEstablishmentStage()) {
-        const risk = hint.match(/把握：(高|中|低)/)?.[1];
-        if (risk) detail.classList.add(`risk-${({ 高: "high", 中: "medium", 低: "low" })[risk]}`);
-      }
+      const risk = hint.match(/把握：(高|中|低)/)?.[1];
+      if (risk) detail.classList.add(`risk-${({ 高: "high", 中: "medium", 低: "low" })[risk]}`);
       button.append(detail);
     }
     if (optionIsDangerous(option)) {
@@ -2495,7 +2493,9 @@ function renderEvent({ focus = true } = {}) {
     }
     button.addEventListener("click", () => {
       if (option.openMarket) {
-        resolveEventOption({...option,specialAction:{type:"market-leave"}});
+        // Browsing resolves this visit, but leaves its offers available for purchases.
+        currentGameState.economy.market.presentedVisit = currentGameState.economy.market.triggeredCount;
+        resolveEventOption(option);
         showMarketDrawer();
       } else resolveEventOption(option);
     }, { once: true });
