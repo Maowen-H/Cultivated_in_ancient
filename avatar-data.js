@@ -10,6 +10,7 @@
       src: `assets/avatars/avatar_female_${String(number).padStart(2, "0")}.png`,
     })),
   };
+  const optimizedRoot = "assets/avatars/optimized";
 
   const positions = {
     child: "0% 0%",
@@ -18,6 +19,7 @@
     elder: "100% 100%",
   };
   const imageLoads = new Map();
+  const scheduledNext = new Set();
 
   function preload(gender, avatarId, age) {
     const frame = frameFor(gender, avatarId, age);
@@ -82,10 +84,21 @@
 
   function frameFor(gender, avatarId, age) {
     const stage = stageForAge(age);
-    if (stage === "infant") return { ...AVATAR_MANIFEST.infant, stage, backgroundSize: "cover", backgroundPosition: "center" };
+    if (stage === "infant") return { ...AVATAR_MANIFEST.infant, src: `${optimizedRoot}/avatar_infant.png`, stage, backgroundSize: "cover", backgroundPosition: "center" };
     const avatar = findAvatar(gender, avatarId) ?? getAvatarPoolByGender(gender)[0];
-    if (!avatar) return { ...AVATAR_MANIFEST.infant, stage, backgroundSize: "cover", backgroundPosition: "center" };
-    return { ...avatar, stage, backgroundSize: "200% 200%", backgroundPosition: positions[stage] };
+    if (!avatar) return { ...AVATAR_MANIFEST.infant, src: `${optimizedRoot}/avatar_infant.png`, stage, backgroundSize: "cover", backgroundPosition: "center" };
+    return { ...avatar, src: `${optimizedRoot}/avatar_${avatar.id}_${stage}.png`, stage, backgroundSize: "cover", backgroundPosition: "center" };
+  }
+
+  function preloadNextStage(gender, avatarId, age) {
+    const nextAge = age < 3 ? 3 : age < 15 ? 15 : age < 35 ? 35 : age < 60 ? 60 : null;
+    if (nextAge === null || !findAvatar(gender, avatarId)) return;
+    const key = `${gender}:${avatarId}:${nextAge}`;
+    if (scheduledNext.has(key)) return;
+    scheduledNext.add(key);
+    const load = () => preload(gender, avatarId, nextAge);
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(load);
+    else window.setTimeout(load, 0);
   }
 
   function render(container, { gender, avatarId, age, fallbackText = "头像" }) {
@@ -121,6 +134,7 @@
     repairAvatarState,
     frameFor,
     preload,
+    preloadNextStage,
     render,
   };
 })();

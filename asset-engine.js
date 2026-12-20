@@ -40,6 +40,12 @@
     a.operatingMonths??=0;a.operatingIncomeWen??=0;a.operatingCostWen??=0;a.trackingSinceMonth??=now(s);
     a.growthLevel??=Math.min(cfg().levels.length,Math.max(1,a.level??1));
     a.growthBaseIncome??=Math.round((a.baseIncome??0)*(1+Math.max(0,(a.level??1)-1)*0.08)/cfg().levels[a.growthLevel-1].income);
+    if(a.type==='field'&&a.growthLevel!==1){
+      // 旧田地已有产能保留为收益基数；不再展示或继续积累逐块等级。
+      const currentIncome=Math.round(a.growthBaseIncome*cfg().levels[a.growthLevel-1].income);
+      a.growthBaseIncome=Math.round(currentIncome/cfg().levels[0].income);
+      a.growthLevel=1;a.level=1;
+    }
     // Older maintenance amounts were configuration-derived; only a known hired helper is an extra cost.
     a.additionalMaintenance??=a.flags.includes('has-helper')?180:0;
     a.acquisitionCost=wen(a.acquisitionCost??a.purchasePrice??0);a.totalInvestedWen??=a.acquisitionCost;
@@ -126,13 +132,13 @@
   function operating(a){return !a.isRepairing&&!['损坏','停业','空置','关闭'].includes(a.status);}
   function incomeBase(a){return Math.round((a.growthBaseIncome??a.baseIncome??0)*cfg().levels[(a.growthLevel??1)-1].income);}
   function stage(a){return cfg().stageNames[a.type]?.[(a.growthLevel??1)-1]??'持续经营';}
-  function preview(a){const income=incomeBase(a);return `${stage(a)} · 预计${a.incomeCycle==='quarterly'?'季度':'月'}收益 ${window.MoneyUtils.formatWen(income)} · 月维护 ${window.MoneyUtils.formatWen(a.maintenance??0)}`;}
+  function preview(a){const income=incomeBase(a);return `${a.type==='field'?'田地经营':stage(a)} · 预计${a.incomeCycle==='quarterly'?'季度':'月'}收益 ${window.MoneyUtils.formatWen(income)} · 月维护 ${window.MoneyUtils.formatWen(a.maintenance??0)}`;}
   function trackMonth(s,settlement){
     for(const a of Object.values(s.assets)){
       normalizeAsset(a,s);
       a.operatingIncomeWen+=settlement.lines.filter(l=>l.key===`asset-income:${a.id}`).reduce((v,l)=>v+Math.max(0,l.amount),0);
       a.operatingCostWen+=settlement.lines.filter(l=>l.key===`asset-cost:${a.id}`).reduce((v,l)=>v+Math.max(0,-l.amount),0);
-      if(!cfg().stageNames[a.type]||!operating(a)||now(s)<(a.incomePausedUntil??0))continue;
+      if(a.type==='field'||!cfg().stageNames[a.type]||!operating(a)||now(s)<(a.incomePausedUntil??0))continue;
       const stat=a.type==='field'?'farming':a.type==='rental'?'charm':'commerce';
       const manager=s.householdMembers?.[a.managerCharacterId];
       a.operatingMonths+=1+Math.min(cfg().abilityGrowthCap,(s[stat]??0)/200)+(manager&&manager.id!=='protagonist'?cfg().managerGrowthBonus:0);

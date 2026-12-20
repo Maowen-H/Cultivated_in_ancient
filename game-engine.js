@@ -288,6 +288,7 @@
       state.identityKey = Object.entries(window.IDENTITY_DATA ?? {}).find(([, identity]) => identity.name === state.identity)?.[0] ?? null;
     }
     window.EstablishmentEngine?.migrateState(state);
+    window.PersonalityEngine?.migrate(state);
     window.LongProjectEngine?.migrate(state);
     return state;
   }

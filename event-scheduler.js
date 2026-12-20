@@ -83,6 +83,7 @@
     weight *= event.focusWeightModifiers?.[focus] ?? 1;
     weight *= event.annualFocusWeights?.[focus] ?? 1;
     weight *= event.lifeStageWeights?.[currentLifeStage(state)] ?? 1;
+    weight *= window.PersonalityEngine?.eventModifier(state, event.tags ?? []) ?? 1;
     const activeGoalId = state.secondStageGoal?.id ?? state.stageGoal?.id;
     weight *= event.longTermGoalWeights?.[activeGoalId] ?? 1;
     if (currentLifeStage(state) === "establishment") {

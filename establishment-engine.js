@@ -269,6 +269,7 @@
       memories: [], status: "active", joinedHouseholdMonth: nowMonth(state),
     });
     state.householdMembers[id] = child;
+    window.PersonalityEngine?.ensure(child, `${state.personalitySeed ?? state.name}:${id}`, { child: true });
     if((state.residence?.typeId??'bare')==='bare')state.flags['home-space-opportunity']=true;
     state.childIds.push(id);
     window.FamilyLife?.migrate(state);

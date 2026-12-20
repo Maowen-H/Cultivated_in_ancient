@@ -9,18 +9,30 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+      <symbol id="icon-life" viewBox="0 0 32 32"><path d="M5 7q5-2 11 2 6-4 11-2v18q-6-2-11 2-6-4-11-2zM16 9v18M8 12q3-1 5 1m6 0q3-2 5-1"/></symbol>
+      <symbol id="icon-person" viewBox="0 0 32 32"><circle cx="16" cy="11" r="6"/><path d="M5 28q1-9 11-9t11 9M10 8q5-7 12 0"/></symbol>
+      <symbol id="icon-inventory" viewBox="0 0 32 32"><path d="M9 12h14l2 15H7zM12 12V9q0-4 4-4t4 4v3M11 18q5 4 10 0"/></symbol>
+      <symbol id="icon-assets" viewBox="0 0 32 32"><path d="M3 15 16 5l13 10M7 14v13h18V14M13 27v-9h6v9M5 28h22"/></symbol>
+      <symbol id="icon-relations" viewBox="0 0 32 32"><path d="M16 27 5 16Q1 11 5 7q4-4 11 2 7-6 11-2 4 4 0 9z"/></symbol>
+      <symbol id="icon-ledger" viewBox="0 0 32 32"><path d="M6 5h20v22H6zM10 11h12M10 16h12M10 21h5m4 0h3"/></symbol>
+      <symbol id="icon-settings" viewBox="0 0 32 32"><path d="m14 3-1 4-3 1-4-2-3 5 3 3v4l-3 3 3 5 4-2 3 1 1 4h5l1-4 3-1 4 2 3-5-3-3v-4l3-3-3-5-4 2-3-1-1-4z"/><circle cx="16.5" cy="16" r="4"/></symbol>
+    </svg>
     <main class="game-shell" aria-live="polite">
-      <button class="audio-toggle" id="audio-toggle" type="button" aria-pressed="false">
+      <button class="audio-toggle" id="audio-toggle" type="button" aria-pressed="false" hidden>
         声音：开启
       </button>
 
       <section class="screen screen--welcome" id="welcome-screen" aria-labelledby="game-title">
+        <button class="welcome-settings" id="welcome-settings" type="button" aria-label="打开设置"><svg class="sketch-icon"><use href="#icon-settings"/></svg></button>
         <div class="seal" aria-hidden="true">当家</div>
         <p class="eyebrow">古风人生经营选择游戏</p>
-        <h1 class="game-title" id="game-title">《我在古代当家：从一亩地开始》</h1>
+        <h1 class="game-title" id="game-title">我在古代当家</h1>
+        <p class="game-subtitle">从一亩地开始</p>
+        <div class="welcome-scene" aria-label="庭院插画预留区"><span>庭院一隅</span></div>
         <p class="intro">从出生与家门起步，在烟火人间经营自己的一生。</p>
 
-        <button class="primary-button" id="start-button" type="button">开始游戏</button>
+        <button class="primary-button" id="start-button" type="button">开启新人生</button>
         <button class="secondary-button" id="resume-save-button" type="button" hidden>继续本地存档</button>
         <p class="version-note">Alpha 0.1.0 · 网页原型 · 0—35岁可玩版</p>
       </section>
@@ -80,7 +92,6 @@
               <h3>落魄世家</h3>
               <p>旧宅尚在，家道中落。</p>
             </div>
-            <span class="selection-mark" aria-hidden="true">选</span>
           </button>
 
           <button
@@ -94,7 +105,6 @@
               <h3>寒门书生</h3>
               <p>家境清贫，盼凭才学出头。</p>
             </div>
-            <span class="selection-mark" aria-hidden="true">选</span>
           </button>
 
           <button
@@ -108,7 +118,6 @@
               <h3>自耕农家</h3>
               <p>有田可种，靠双手谋生。</p>
             </div>
-            <span class="selection-mark" aria-hidden="true">选</span>
           </button>
 
           <button
@@ -122,7 +131,6 @@
               <h3>商户旁支</h3>
               <p>略有本钱，想闯出自己的生意。</p>
             </div>
-            <span class="selection-mark" aria-hidden="true">选</span>
           </button>
         </div>
 
@@ -327,7 +335,7 @@
           <div class="statusbar-hero">
             <span class="statusbar-avatar" id="status-avatar" aria-hidden="true"></span>
             <span class="statusbar-person"><strong id="status-name">人物姓名</strong><small id="status-role">尚未任职</small></span>
-            <button class="statusbar-setting" id="settings-button" type="button" aria-label="打开设置">⚙</button>
+            <button class="statusbar-setting" id="settings-button" type="button" aria-label="打开设置"><svg class="sketch-icon"><use href="#icon-settings"/></svg></button>
           </div>
           <div class="statusbar-primary">
             <strong id="status-age">15岁</strong>
@@ -418,12 +426,12 @@
         </section>
 
         <nav class="life-tool-nav" aria-label="查看游戏信息">
-          <button type="button" data-tool-panel="life" aria-current="page"><span aria-hidden="true">▤</span>人生</button>
-          <button type="button" data-tool-panel="character"><span aria-hidden="true">◉</span>人物</button>
-          <button type="button" data-tool-panel="inventory"><span aria-hidden="true">♧</span>行囊</button>
-          <button type="button" data-tool-panel="assets"><span aria-hidden="true">⌂</span>家业</button>
-          <button type="button" data-tool-panel="relations"><span aria-hidden="true">♡</span>关系</button>
-          <button type="button" data-tool-panel="ledger"><span aria-hidden="true">▦</span>账本</button>
+          <button type="button" data-tool-panel="life" aria-current="page"><svg class="sketch-icon" aria-hidden="true"><use href="#icon-life"/></svg>人生</button>
+          <button type="button" data-tool-panel="character"><svg class="sketch-icon" aria-hidden="true"><use href="#icon-person"/></svg>人物</button>
+          <button type="button" data-tool-panel="inventory"><svg class="sketch-icon" aria-hidden="true"><use href="#icon-inventory"/></svg>行囊</button>
+          <button type="button" data-tool-panel="assets"><svg class="sketch-icon" aria-hidden="true"><use href="#icon-assets"/></svg>家业</button>
+          <button type="button" data-tool-panel="relations"><svg class="sketch-icon" aria-hidden="true"><use href="#icon-relations"/></svg>关系</button>
+          <button type="button" data-tool-panel="ledger"><svg class="sketch-icon" aria-hidden="true"><use href="#icon-ledger"/></svg>账本</button>
         </nav>
 
         <div class="render-targets" hidden aria-hidden="true">
@@ -535,6 +543,8 @@
     <script src="wealth-events.js"></script>
     <script src="establishment-data.js"></script>
     <script src="social-data.js"></script>
+    <script src="personality-data.js"></script>
+    <script src="personality-engine.js"></script>
     <script src="family-life.js"></script>
     <script src="milestone-engine.js"></script>
     <script src="exam-engine.js"></script>

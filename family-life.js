@@ -277,6 +277,8 @@
       if(e.childSceneId==="aspiration")m.childWish={interest:o.familyAction.interest??m.childInterests?.[0]??null,choice:o.id,month:month(s)};
       const memory={id:e.id,month:month(s),text:o.familyAction.memory};
       (m.memories??=[]).push(memory);
+      const discovered=window.PersonalityEngine?.discover(m,o.familyAction.memory,{child:true});
+      if(discovered)notices.push(`从这次经历里，你看见${m.name}${discovered}的一面。`);
       (m.childEventTitles??=[]).push(e.childSceneId??e.title);
       if(e.pendingChildNodeId){const node=s.pendingChildNodes?.find(p=>p.id===e.pendingChildNodeId);if(node){node.status="resolved";node.resolvedMonth=month(s);s.lastChildNodeShownMonth=month(s);}}
       notices.push(`${m.name}记住了这件事。`);

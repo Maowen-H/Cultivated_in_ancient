@@ -55,8 +55,9 @@
 
   function ensureProfile(person) {
     if (!person) return null;
-    person.traits ??= [...(person.tags ?? ["务实"])].slice(0, 2);
+    person.traits ??= (person.tags ?? ["务实"]).filter((tag) => window.PERSONALITY_DATA.definitions.some((entry) => entry.name === tag)).slice(0, 2);
     person.revealedTraits ??= [];
+    window.PersonalityEngine?.ensure(person, person.id ?? person.name ?? "旧识");
     person.abilities ??= /先生|同窗|书/.test(person.occupation ?? "") ? { intellect: 26, diligence: 20 }
       : /商|账|伙计/.test(person.occupation ?? "") ? { commerce: 26, diligence: 20 }
         : /农|田|木匠/.test(person.occupation ?? "") ? { farming: 24, diligence: 24 }
@@ -212,9 +213,8 @@
       relation.memories.sort((a, b) => b.importance - a.importance || b.month - a.month);
       relation.memories = relation.memories.slice(0, 8);
       const person = ensureProfile(state.socialPeople?.[personId]);
-      if (importance >= 3 && person) {
-        const nextTrait = person.traits.find((trait) => !person.revealedTraits.includes(trait));
-        if (nextTrait) person.revealedTraits.push(nextTrait);
+      if (importance >= 3 && person && (text.startsWith(person.name) || /^(他|她|对方)/.test(text))) {
+        window.PersonalityEngine?.discover(person, text);
       }
     }
     markKnown(state, personId);
@@ -241,17 +241,28 @@
     const repeatedCategory = previous.filter((entry) => entry.category === item.category).length;
     const gains = data.config.relationGains;
     const baseDelta = sickBonus ? gains.important : preferred ? gains.preferredGift : gains.ordinaryGift;
-    const delta = previous.length >= 2 || repeatedCategory ? gains.repeatedGift : disliked ? 0 : baseDelta;
+    const traitBonus = person.traits?.includes("重情") && preferred ? window.PERSONALITY_DATA.preferredGiftBonus : 0;
+    const traitPenalty = person.traits?.includes("多疑") && item.category === "gift" ? window.PERSONALITY_DATA.suspiciousGiftPenalty : 0;
+    const delta = previous.length >= 2 || repeatedCategory ? gains.repeatedGift : disliked ? 0 : Math.max(0, baseDelta + traitBonus - traitPenalty);
     const stageChange = changeRelation(state, personId, delta);
     state.giftHistory.push({ personId, itemId: item.id, category: item.category, year, month: nowMonth(state) });
     addMemory(state, personId, `gift:${item.id}:${nowMonth(state)}`, `你曾赠送${item.name}`, preferred || sickBonus ? 3 : 2);
     relation.availableEventLines.push(...(item.unlockedEvents ?? []));
-    const reaction = sickBonus ? `${person.name}正为病情发愁，这份药材来得正及时。`
+    let reaction = sickBonus ? `${person.name}正为病情发愁，这份药材来得正及时。`
       : preferred ? `${person.name}接过${item.name}，看得出这份礼物正合心意。`
         : disliked ? `${person.name}礼貌收下，却显得有些不自在，似乎担心你另有所求。`
           : `${person.name}收下${item.name}，认真向你道了谢。`;
+    const visibleBehavior = {
+      谨慎: "对方又仔细打听了礼物的来历。",
+      重情: "对方说起你过去的帮助，显然一直记在心里。",
+      多疑: "对方查问了几句，似乎仍有顾虑。",
+      慷慨: "对方随即提出改日回赠一份心意。",
+    };
+    const hidden = previous.length === 0 && person.traits?.find((trait) => visibleBehavior[trait] && !person.revealedTraits?.includes(trait));
+    const found = hidden ? window.PersonalityEngine?.discover(person, visibleBehavior[hidden]) : null;
+    if (hidden) reaction += visibleBehavior[hidden];
     const repeatedText = delta === 0 && !disliked ? "相似的礼物送得多了，对方更在意你平时是否记得来往。" : "";
-    return { ok: true, message: `${reaction}${repeatedText} 关系：${stageChange.before} → ${stageChange.after}。`, personId, stageChange };
+    return { ok: true, message: `${reaction}${repeatedText}${found ? ` 你发现${person.name}有${found}的一面。` : ""} 关系：${stageChange.before} → ${stageChange.after}。`, personId, stageChange };
   }
 
   function addPromise(state, personId, specification) {

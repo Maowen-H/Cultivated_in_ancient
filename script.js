@@ -254,6 +254,9 @@ let activeLifeTab = "life";
 const lifeTabScroll = { life: 0, character: 0, inventory: 0, assets: 0, relations: 0, ledger: 0 };
 const sceneLabels = { courtyard: "家中庭院", village: "村路", market: "市集", study: "书斋", fields: "田畴" };
 const availableSceneArt = Object.freeze({}); // 待确认的场景素材加入这里；缺失时使用代码绘制的简洁占位。
+let shownMoneyState = null;
+let shownMoneyWen = null;
+let moneyFloatTimer = null;
 let childhoodTimer = null;
 let childhoodFragments = [];
 let childhoodFragmentIndex = 0;
@@ -428,6 +431,7 @@ function prepareCharacterState() {
     name: "",
     avatar: null,
     avatarId: null,
+    personalitySeed: `new-${Math.random().toString(36).slice(2)}-${Date.now()}`,
     backgroundLabel: identity.name,
     backgroundText: "",
     baseAbilities,
@@ -504,6 +508,7 @@ function replaceCurrentAvatar() {
   selectedAvatar = nextAvatar;
   currentGameState.avatar = selectedAvatar;
   currentGameState.avatarId = selectedAvatar.id;
+  window.PersonalityEngine.migrate(currentGameState);
   renderAvatarPreview(
     profileAvatar,
     selectedAvatar,
@@ -784,6 +789,7 @@ function renderEventStats() {
   statusRole.textContent = [currentGameState.careerId ? currentGameState.careerIdentity : null, currentGameState.examProgress?.rank].filter(Boolean).join(" · ") || currentGameState.identity;
   statusReputation.textContent = `名望 ${currentGameState.reputation ?? 0}`;
   avatarSystem.render(statusAvatar, { gender: currentGameState.gender, avatarId: currentGameState.avatarId, age: currentGameState.age, fallbackText: currentGameState.name?.slice(0, 1) ?? "人" });
+  avatarSystem.preloadNextStage(currentGameState.gender, currentGameState.avatarId, currentGameState.age);
   renderStatusAbilities();
   statusFocus.textContent = focusLabels[currentGameState.annualFocus] ?? "尚未选择";
   statusIdentity.hidden = !currentGameState.careerId && !currentGameState.examProgress?.rank;
@@ -955,6 +961,16 @@ function renderEconomy() {
   economyNet.textContent = formatWen(forecast.net, true);
   economyNet.className = forecast.net < 0 ? "negative" : "positive";
   statusMoney.textContent = `银钱 ${formatWen(currentGameState.moneyWen)}`;
+  if (shownMoneyState === currentGameState && shownMoneyWen !== null && currentGameState.moneyWen > shownMoneyWen) {
+    statusMoney.dataset.delta = `+${formatWen(currentGameState.moneyWen - shownMoneyWen)}`;
+    statusMoney.classList.remove("status-money--gain");
+    void statusMoney.offsetWidth;
+    statusMoney.classList.add("status-money--gain");
+    window.clearTimeout(moneyFloatTimer);
+    moneyFloatTimer = window.setTimeout(() => statusMoney.classList.remove("status-money--gain"), 1300);
+  }
+  shownMoneyState = currentGameState;
+  shownMoneyWen = currentGameState.moneyWen;
   statusNet.textContent = `预计结余 ${formatWen(forecast.net, true)}`;
   statusNet.classList.toggle("negative", forecast.net < 0);
   const activeRumors = economyEngine.visibleRumors(currentGameState).filter((rumor) => !rumor.revealed);
@@ -1373,12 +1389,72 @@ function showCharacterDrawer(trigger) {
   const members = Object.values(currentGameState.householdMembers).map((member) => `${member.name} · ${member.relation} · ${economyEngine.memberHealthLabel(member)}`);
   const experiences = currentGameState.experiences.slice(-5).map((entry) => entry.label);
   const standing=[`出身：${currentGameState.identity}`,`功名：${currentGameState.examProgress?.rank ?? "未取得"}`,`职业：${currentGameState.careerId ? currentGameState.careerIdentity : "尚未任职"}`,...(currentGameState.careerHistory??[]).slice(-2).map(entry=>`${entry.age}岁正式担任${entry.name} · ${entry.source}`),...(currentGameState.examHistory??[]).slice(-2).map(entry=>`${entry.age}岁通过${entry.source}，取得${entry.rank}`),...(currentGameState.unlockedTitles??[]).map(title=>`称号：${title}`)];
-  itemDialogContent.append(portrait, identity, drawerSection("身份与职业",standing,"尚未记录"), abilityDrawerSection(), drawerSection("家庭成员", members, "暂无家庭成员"), drawerSection("近期经历", experiences, "暂无重要经历"));
+  itemDialogContent.append(portrait, identity, drawerSection("身份与职业",standing,"尚未记录"), drawerSection("人物性格", [`已知性格 ${currentGameState.revealedPersonalityTraits?.length ?? 0}/6`, ...(currentGameState.revealedPersonalityTraits ?? [])], "仍在认识自己"), abilityDrawerSection(), drawerSection("家庭成员", members, "暂无家庭成员"), drawerSection("近期经历", experiences, "暂无重要经历"));
   if (isEstablishmentStage()) {
     const tendency = window.FamilyLife.leadingTendency(currentGameState);
     if (tendency) itemDialogContent.append(drawerSection("近年倾向", [`近几年，家中渐以${tendency}为重。`], ""));
   }
   if (currentGameState.unlockedTitles?.length) itemDialogContent.append(drawerSection("身份与称号", currentGameState.unlockedTitles, ""));
+}
+
+function appendAssetOverview(target, { includeProjects = true } = {}) {
+  const state = currentGameState;
+  const assets = Object.values(state.assets ?? {});
+  const house = window.AssetEngine.houseInfo(state);
+  const construction = window.AssetEngine.activeProject(state);
+  target.append(primaryPageCard(state.assets.home?.name ?? house.name,
+    [`自住住宅 · Lv.${house.level} · 入住 ${house.occupants}/${house.capacity} 人`,
+      `维护 ${formatWen(house.maintenance)}/月${construction ? " · 正在施工" : ""}`],
+    "管理住宅", () => showResidenceDetail()));
+  const fields = assets.filter((asset) => asset.type === "field");
+  const farmIncome = fields.reduce((sum, asset) => sum + window.AssetEngine.incomeBase(asset), 0);
+  const farmMaintenance = fields.reduce((sum, asset) => sum + (asset.maintenance ?? 0), 0);
+  target.append(primaryPageCard("田产", [
+    `${fields.length} 亩 · 预计季度收益 ${formatWen(farmIncome)}`,
+    `维护 ${formatWen(farmMaintenance)}/月 · ${fields.some((asset) => !["良好", "尚可", "active"].includes(asset.status)) ? "有田地待处理" : "经营平稳"}`,
+  ], "查看全部田地", () => showAssetGroupDetail("field")));
+  const enterpriseTypes = ["shop", "workshop", "rental", "warehouse"];
+  const enterpriseNames = { shop: "店铺", workshop: "作坊", rental: "出租小院", warehouse: "仓库" };
+  const industryLines = [];
+  for (const type of enterpriseTypes) {
+    const group = assets.filter((asset) => asset.type === type);
+    if (!group.length) continue;
+    const income = group.reduce((sum, asset) => sum + (asset.incomeCycle === "quarterly" ? Math.round(window.AssetEngine.incomeBase(asset) / 3) : window.AssetEngine.incomeBase(asset)), 0);
+    const maintenance = group.reduce((sum, asset) => sum + (asset.maintenance ?? 0), 0);
+    const abnormal = group.filter((asset) => !["良好", "尚可", "active"].includes(asset.status)).length;
+    industryLines.push(`${enterpriseNames[type]} ${group.length}处 · 预计月净收益 ${formatWen(income - maintenance)} · 异常 ${abnormal}处`);
+  }
+  target.append(primaryPageCard("产业", industryLines.length ? industryLines : ["暂无店铺、作坊或出租产业"],
+    industryLines.length ? "查看全部" : null, industryLines.length ? showIndustryOverview : null));
+  const longProjects = window.LongProjectEngine?.list(state) ?? [];
+  const investments = state.economy?.pendingInvestments ?? [];
+  if (includeProjects) target.append(primaryPageCard("经营项目", [
+    `长期合作 ${longProjects.filter((project) => project.status !== "completed").length}项 · 短期投资 ${investments.filter((entry) => !entry.resolved).length}项`,
+  ], "查看项目记录", () => showAssetsDrawer()));
+}
+
+function showIndustryOverview() {
+  openToolDrawer("家业详情", "产业");
+  const names = { shop: "店铺", workshop: "作坊", rental: "出租小院", warehouse: "仓库" };
+  for (const [type, name] of Object.entries(names)) {
+    const group = Object.values(currentGameState.assets).filter((asset) => asset.type === type);
+    if (!group.length) continue;
+    itemDialogContent.append(primaryPageCard(`${name} · ${group.length}处`, group.map((asset) => `${asset.name} · ${asset.status}`),
+      "查看具体资产", () => showAssetGroupDetail(type)));
+  }
+  itemDialogContent.append(makeItemDialogButton("返回家业", () => showAssetsDrawer()));
+}
+
+function showAssetGroupDetail(type) {
+  const labels = { field: "田产", shop: "店铺", workshop: "作坊", rental: "出租小院", warehouse: "仓库" };
+  openToolDrawer("家业详情", labels[type] ?? "产业");
+  const entries = Object.entries(currentGameState.assets).filter(([, asset]) => asset.type === type);
+  for (const [id, asset] of entries) {
+    const lines = [`状态：${asset.status}`, window.AssetEngine.preview(asset), `购置成本：${formatWen(asset.acquisitionCost ?? 0)}`];
+    itemDialogContent.append(primaryPageCard(asset.name, lines, "管理这份资产", () => showAssetDetail(id)));
+  }
+  if (!entries.length) itemDialogContent.append(drawerSection("当前没有此类资产", [], "可留意市集与人物介绍的机会"));
+  itemDialogContent.append(makeItemDialogButton("返回家业", () => showAssetsDrawer()));
 }
 
 function showAssetsDrawer(trigger) {
@@ -1388,24 +1464,15 @@ function showAssetsDrawer(trigger) {
   if(economyEngine.availableMarketOffers(currentGameState,economyConfig).length)itemDialogContent.append(makeItemDialogButton("进入当前市集",()=>showMarketDrawer()));
   if (currentGameState.economy.repairIncident) itemDialogContent.append(drawerSection("待处理", [`${currentGameState.economy.repairIncident.title} · 将在阶段事件中处理`], "暂无"));
   const assetSection = document.createElement("section");
-  assetSection.className = "drawer-section";
-  const assetHeading = document.createElement("h3");
-  assetHeading.textContent = "现有资产";
-  assetSection.append(assetHeading);
-  Object.entries(currentGameState.assets).forEach(([assetId, asset]) => {
-    const row = document.createElement("div");
-    row.className = "inventory-entry";
-    const home=asset.type==='house'?window.AssetEngine.houseInfo(currentGameState):null;
-    const income = home?`自住住宅 · 入住 ${home.occupants}/${home.capacity} 人${home.crowded?' · 居住拥挤，舒适加成暂停':''} · 不收租`:window.AssetEngine.preview(asset);
-    const text = document.createElement("div");
-    text.innerHTML = `<strong>${escapeHtml(asset.name)} · ${escapeHtml(asset.status)}</strong><small>${income} · 维护 ${formatWen(asset.maintenance ?? 0)}</small>`;
-    row.append(text, makeItemDialogButton("管理", () => showAssetDetail(assetId), "small-button"));
-    assetSection.append(row);
-  });
+  assetSection.className = "asset-overview";
+  appendAssetOverview(assetSection, { includeProjects: false });
   const offers = economyEngine.availableMarketOffers(currentGameState,economyConfig)
     .map((offer) => `${offer.name} · ${formatWen(economyEngine.offerQuote(currentGameState,offer,economyConfig))} · 尚余 ${Math.max(1, offer.expiresAt - currentGameState.economy.calendar.monthsElapsed)} 个月`);
   itemDialogContent.append(assetSection, drawerSection("待处理的购置机会", offers, "目前没有可购置的家业机会"));
   const projects=window.LongProjectEngine?.list(currentGameState)??[];
+  itemDialogContent.append(drawerSection("经营项目", [
+    `长期合作 ${projects.filter((project) => project.status !== "completed").length}项 · 短期投资 ${(currentGameState.economy.pendingInvestments ?? []).filter((entry) => !entry.resolved).length}项`,
+  ], "暂无在途项目"));
   if(projects.length){
     const section=document.createElement('section');section.className='drawer-section';
     const heading=document.createElement('h3');heading.textContent='经营项目 · 长期合作';section.append(heading);
@@ -1461,7 +1528,7 @@ function showAssetDetail(assetId) {
   itemDialogContent.replaceChildren();
   const history = (asset.history ?? []).slice(-4).map((entry) => `${entry.label} · ${entry.month}月`);
   itemDialogContent.append(drawerSection("经营状态", [
-    `状态：${asset.status} · 等级${asset.level}`,
+    asset.type === "field" ? `状态：${asset.status}` : `状态：${asset.status} · 等级${asset.level}`,
     window.AssetEngine.preview(asset), `实际投入：${formatWen(asset.totalInvestedWen??asset.acquisitionCost??0)}`, `已记录经营净收益：${formatWen((asset.operatingIncomeWen??0)-(asset.operatingCostWen??0))}`,
     ...history,
   ], "暂无经营记录"));
@@ -1507,7 +1574,7 @@ function showRelationsDrawer(trigger) {
     const age = Number.isFinite(person.birthMonth) ? Math.floor((currentGameState.economy.calendar.monthsElapsed - person.birthMonth) / 12) : person.age;
     const knownTraits = person.revealedTraits?.length ? person.revealedTraits.join("、") : "尚待了解";
     const abilities = Object.entries(person.abilities ?? {}).slice(0, 4).map(([key, value]) => `${statLabels[key] ?? key} ${value}`);
-    itemDialogContent.append(drawerSection(`${person.name} · ${relation.relationStage}`, [`${gender} · ${age}岁 · ${person.occupation}`, window.FamilyLife.renderHeartMeter(relation.value), `已知性格：${knownTraits}`, ...abilities, person.description ?? relation.currentSituation, ...memories, ...promises, ...debts], "尚无共同经历"));
+    itemDialogContent.append(drawerSection(`${person.name} · ${relation.relationStage}`, [`${gender} · ${age}岁 · ${person.occupation}`, window.FamilyLife.renderHeartMeter(relation.value), `已知性格 ${person.revealedTraits?.length ?? 0}/6：${knownTraits}`, ...abilities, person.description ?? relation.currentSituation, ...memories, ...promises, ...debts], "尚无共同经历"));
   });
   if (!known.length) itemDialogContent.append(drawerSection("人物关系", [], "尚未结识值得记下的人"));
 }
@@ -1579,7 +1646,11 @@ function showFamilyMemberCard(id) {
     ? Object.entries(member.childAbilities ?? {}).map(([key, value]) => `${({ intelligence: "聪慧", charm: "魅力", diligence: "勤勉", vitality: "体魄" })[key] ?? key} ${value}`)
     : Object.entries(member.abilities ?? {}).slice(0, 4).map(([key, value]) => `${statLabels[key] ?? key} ${value}`);
   const currentStatus = member.disease ? `${economyEngine.memberHealthLabel(member)}：${member.disease.name}` : economyEngine.memberHealthLabel(member);
-  itemDialogContent.append(drawerSection("近况", [`${member.age}岁 · ${member.relation} · ${currentStatus}`, ...(member.role === "child" ? [`来历：${member.adoptionSource ?? "家庭添丁"}`, `近来：${member.currentActivity ?? "在家中成长"}`,...(member.childInterests?.length?[`兴趣：${member.childInterests.join("、")}`]:[]),...(member.childWish?.interest?[`曾想学习：${member.childWish.interest}`]:[]),...(member.adultOutcome?[`成年去向：${member.adultOutcome}`]:[])] : []), window.FamilyLife.renderHeartMeter(closeness), `已知性格：${((member.role === "child" ? member.traits : member.revealedTraits) ?? []).join("、") || "尚待了解"}`, ...abilities, ...(member.memories ?? []).slice(-3).map(entry => entry.text)], "暂无记录"));
+  const protagonist = id === currentGameState.activeProtagonistId || id === "protagonist";
+  const knownPersonality = protagonist ? currentGameState.revealedPersonalityTraits
+    : member.role === "child" ? member.revealedPersonalityTraits
+      : (currentGameState.socialPeople?.[id]?.revealedTraits ?? member.revealedTraits);
+  itemDialogContent.append(drawerSection("近况", [`${member.age}岁 · ${member.relation} · ${currentStatus}`, ...(member.role === "child" ? [`来历：${member.adoptionSource ?? "家庭添丁"}`, `近来：${member.currentActivity ?? "在家中成长"}`,...(member.childInterests?.length?[`兴趣：${member.childInterests.join("、")}`]:[]),...(member.childWish?.interest?[`曾想学习：${member.childWish.interest}`]:[]),...(member.adultOutcome?[`成年去向：${member.adultOutcome}`]:[])] : []), ...(!protagonist ? [window.FamilyLife.renderHeartMeter(closeness)] : []), `已知性格 ${knownPersonality?.length ?? 0}/6：${knownPersonality?.join("、") || "尚待了解"}`, ...abilities, ...(member.memories ?? []).slice(-3).map(entry => entry.text)], "暂无记录"));
   if (member.role === "child" && member.age < 18) {
     const actions = document.createElement("div");
     actions.className = "item-actions";
@@ -1650,25 +1721,14 @@ function showLedgerDrawer(trigger) {
     `当前银钱：${formatWen(currentGameState.moneyWen)}`,
   ];
   const recent = currentGameState.economy.ledger.slice(-8).reverse().map((entry) => `${entry.year ?? currentGameState.demoYear}年${entry.month ?? ""}月 · ${entry.label ?? "家庭月结"} · ${formatWen(entry.net ?? 0, true)}`);
-  const platformActions = document.createElement("section");
-  platformActions.className = "drawer-section";
-  const heading = document.createElement("h3");
-  heading.textContent = "存档与排行";
-  const status = document.createElement("p");
-  status.textContent = "当前使用本地自动存档；云同步尚未连接。";
-  const saveButton = makeItemDialogButton("保存并安全退出", async () => {
-    saveButton.disabled = true;
-    const result = await platformService.saveGameState(currentGameState, "manual_save_exit");
-    status.textContent = result?.ok && result.storage === "localStorage"
-      ? "本局已保存，可以安全关闭页面。"
-      : result?.ok
-        ? "浏览器未开放本地存储；本局只保留在当前页面会话中。"
-        : "保存失败，游戏仍可继续；请稍后再试。";
-    saveButton.disabled = false;
-  }, "secondary-button");
-  const leaderboardButton = makeItemDialogButton("查看家业排行榜", () => showLeaderboardDrawer(leaderboardButton), "secondary-button");
-  platformActions.append(heading, status, saveButton, leaderboardButton);
-  itemDialogContent.append(drawerSection("本期预估", summary, "暂无预估"), drawerSection("最近记录", recent, "账本尚无记录"), platformActions);
+  itemDialogContent.append(drawerSection("收支摘要", summary, "暂无预估"), drawerSection("最近账目", recent.slice(0, 5), "账本尚无记录"),
+    makeItemDialogButton("查看完整明细", showFullLedgerDrawer));
+}
+
+function showFullLedgerDrawer() {
+  openToolDrawer("家庭收支", "完整账本");
+  const all = currentGameState.economy.ledger.slice().reverse();
+  itemDialogContent.append(drawerSection("全部记录", all.map((entry) => `${entry.year ?? currentGameState.demoYear}年${entry.month ?? ""}月 · ${entry.label ?? "家庭月结"} · 收入${formatWen(entry.income ?? 0)} / 支出${formatWen(entry.expense ?? 0)} / 结余${formatWen(entry.net ?? 0, true)}`), "账本尚无记录"), makeItemDialogButton("返回账本", () => showLedgerDrawer()));
 }
 
 async function showLeaderboardDrawer(trigger) {
@@ -2263,6 +2323,8 @@ function resolveEventOption(option) {
     }
   }
   const specialNotices = applySpecialAction(option);
+  const personalityNotice = window.PersonalityEngine.discoverFromChoice(currentGameState, currentEvent, option);
+  if (personalityNotice) feedback.notices.push(personalityNotice);
   if (isEstablishmentStage()) feedback.notices.push(...window.FamilyLife.record(currentGameState, currentEvent, option));
   feedback.notices.push(...specialNotices);
   if (currentEvent.id.startsWith("annual-reward-")) currentGameState.annualGoal.rewarded = true;
@@ -2313,6 +2375,8 @@ function renderEvent({ focus = true } = {}) {
   if(currentGameState.activeEvent?.id!==currentEvent.id)currentGameState.activeEventResolved=false;
   currentGameState.activeEvent=currentEvent;
   const displayMode = eventDisplayMode(currentEvent);
+  stageModal.classList.toggle("event-card--goal-intro", currentEvent.id === "long-goal-intro");
+  if (focus) stageModal.scrollTop = 0;
   if (displayMode === "chapter" && activeLifeTab !== "life") switchLifeTab("life");
   statusFocus.parentElement.hidden = isEstablishmentStage();
   stageModal.classList.toggle("event-card--reward", currentEvent.id?.startsWith("annual-reward-"));
@@ -3125,11 +3189,7 @@ function renderPrimaryToolPage(panel) {
     const items=itemActions.inventory(currentGameState);
     lifePageContent.append(primaryPageCard(`行囊 · ${items.length}类`,items.length?items.slice(0,8).map(item=>`${item.name} ×${item.quantity} · ${item.description}`):["目前没有可操作的物品"],"打开行囊，使用或赠送",()=>showInventoryDialog()));
   } else if (panel === "assets") {
-    const house=window.AssetEngine.houseInfo(currentGameState);
-    const construction=window.AssetEngine.activeProject(currentGameState);
-    lifePageContent.append(primaryPageCard(currentGameState.assets.home.name,[`自住住宅 Lv.${house.level} · 入住${house.occupants}/${house.capacity}人${house.crowded?' · 略显拥挤':''}`,construction?'正在施工，现实时间继续计时':`生活便利 ${formatWen(house.lifeRelief)}/月`],"管理住宅",()=>showResidenceDetail()));
-    const assets=Object.values(currentGameState.assets).filter(asset=>asset.type!=='house');
-    lifePageContent.append(primaryPageCard(`经营资产 · ${assets.length}项`,assets.slice(0,6).map(asset=>`${asset.name} · ${asset.status === "active" ? "经营中" : asset.status === "closed" ? "已停业" : asset.status === "repairing" ? "修缮中" : asset.status} · ${window.AssetEngine.preview(asset)}`),"查看全部家业与经营项目",()=>showAssetsDrawer()));
+    appendAssetOverview(lifePageContent);
     const offers=economyEngine.availableMarketOffers(currentGameState,economyConfig);
     if(offers.length)lifePageContent.append(primaryPageCard(`市集开放 · ${offers.length}项`,offers.slice(0,3).map(offer=>`${offer.name} · ${formatWen(economyEngine.offerQuote(currentGameState,offer,economyConfig))}`),"去市集",()=>showMarketDrawer()));
   } else if (panel === "relations") {
@@ -3137,9 +3197,9 @@ function renderPrimaryToolPage(panel) {
     lifePageContent.append(primaryPageCard(`已认识 ${people.length} 人`,people.slice(0,6).map(({person,relation})=>`${person.name} · ${person.occupation??'旧识'} · ${relation.relationStage}`),"查看人物关系与家族树",()=>showRelationsDrawer()));
   } else if (panel === "ledger") {
     const forecast=economyEngine.calculateMonthlySettlement(currentGameState);
-    lifePageContent.append(primaryPageCard("本月预计",[`收入 ${formatWen(forecast.income)} · 支出 ${formatWen(forecast.expense)}`,`预计净结余 ${formatWen(forecast.net,true)} · 当前银钱 ${formatWen(currentGameState.moneyWen)}`],"查看明细与保存",()=>showLedgerDrawer()));
+    lifePageContent.append(primaryPageCard("收支摘要",[`预计收入 ${formatWen(forecast.income)} · 支出 ${formatWen(forecast.expense)}`,`预计净结余 ${formatWen(forecast.net,true)}`],"查看账本",()=>showLedgerDrawer()));
     const recent=(currentGameState.economy.ledger??[]).slice(-5).reverse().map(entry=>`${entry.label??'月度收支'} · ${formatWen(entry.net??0,true)}`);
-    lifePageContent.append(primaryPageCard("最近账目",recent.length?recent:["账本尚无记录"],"查看完整账本",()=>showLedgerDrawer()));
+    lifePageContent.append(primaryPageCard("最近账目",recent.length?recent:["账本尚无记录"],"查看完整账本",showFullLedgerDrawer));
   }
 }
 
@@ -3159,11 +3219,23 @@ function switchLifeTab(panel) {
 
 toolPanelButtons.forEach(button => button.addEventListener("click", () => switchLifeTab(button.dataset.toolPanel)));
 
-settingsButton.addEventListener("click", () => {
-  if (!currentGameState) return;
-  openToolDrawer("游戏设置", "设置", settingsButton);
-  itemDialogContent.append(primaryPageCard("声音",[audioToggle.textContent],"切换播放状态",()=>{audioToggle.click();itemDialogContent.querySelector(".life-page-card p").textContent=audioToggle.textContent;}),primaryPageCard("版本与存档",["Alpha 0.1.0 · 本地存档"],"保存当前进度",async()=>{await platformService.saveGameState(currentGameState,"manual_save");showDrawerFeedback("进度已保存。",itemDialogContent,"success");}));
-});
+function showSettings(trigger) {
+  openToolDrawer("游戏设置", "设置", trigger);
+  itemDialogContent.append(primaryPageCard("声音", [audioToggle.textContent], "切换播放状态", () => {
+    audioToggle.click(); itemDialogContent.querySelector(".life-page-card p").textContent = audioToggle.textContent;
+  }));
+  const saveCard = primaryPageCard("版本与存档", ["Alpha 0.1.0 · 本地存档"], currentGameState ? "保存当前进度" : null,
+    currentGameState ? async () => {
+      const button = itemDialogContent.querySelector(".life-page-card:nth-child(2) button");
+      if (button) button.disabled = true;
+      try { await platformService.saveGameState(currentGameState, "manual_save"); showDrawerFeedback("进度已保存。", itemDialogContent, "success"); }
+      finally { if (button) button.disabled = false; }
+    } : null);
+  itemDialogContent.append(saveCard);
+  if (currentGameState) itemDialogContent.append(makeItemDialogButton("查看家业排行榜", () => showLeaderboardDrawer()));
+}
+settingsButton.addEventListener("click", () => showSettings(settingsButton));
+document.querySelector("#welcome-settings").addEventListener("click", (event) => showSettings(event.currentTarget));
 
 statusMoney.addEventListener("click", () => { if (currentGameState) showLedgerDrawer(statusMoney); });
 statusNet.addEventListener("click", () => { if (currentGameState) showLedgerDrawer(statusNet); });
