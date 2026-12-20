@@ -289,6 +289,25 @@
     }
     window.EstablishmentEngine?.migrateState(state);
     window.PersonalityEngine?.migrate(state);
+    if (state.economy?.market) {
+      const market = state.economy.market;
+      market.offers = Array.isArray(market.offers) ? market.offers : [];
+      market.triggeredCount ??= 0;
+      market.presentedVisit ??= 0;
+      const elapsed = state.economy.calendar?.monthsElapsed ?? 0;
+      market.offers = market.offers.filter(offer => (offer.stock ?? 1) > 0 && offer.expiresAt > elapsed);
+      market.active = market.offers.length > 0;
+      if (!market.active) market.offers = [];
+      if (market.lastOpenedYear == null && market.active) market.lastOpenedYear = Math.floor(elapsed / 12);
+    }
+    if (state.careerId && state.householdMembers?.protagonist) {
+      const job = window.CareerEngine?.careers.find(entry => entry.id === state.careerId);
+      if (job) {
+        state.householdMembers.protagonist.occupation = job.name;
+        state.householdMembers.protagonist.baseMonthlyIncome = window.ECONOMY_CONFIG.development.careerIncome[job.id] ?? job.monthlyIncome;
+        state.careerIdentity = job.name;
+      }
+    }
     window.LongProjectEngine?.migrate(state);
     return state;
   }

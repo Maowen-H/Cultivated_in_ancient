@@ -1495,7 +1495,7 @@ function showAssetsDrawer(trigger) {
       const detail=document.createElement('div');const name=document.createElement('strong');name.textContent=`${investment.label} · ${investment.resolved?'已结算':'在途'}`;
       const elapsed=currentGameState.economy.calendar.monthsElapsed;
       const progress=Number.isSafeInteger(investment.startedMonth)?`已行${Math.min(investment.dueMonth-investment.startedMonth,Math.max(0,elapsed-investment.startedMonth))}/${investment.dueMonth-investment.startedMonth}个月`:'旧记录未留起始月份';
-      const note=document.createElement('small');note.textContent=`投入：${Number.isSafeInteger(investment.investedWen)?formatWen(investment.investedWen):'旧记录未留金额'} · ${investment.resolved?`已回款 ${formatWen(investment.returnWen)}`:`${progress} · 预计第${investment.dueMonth}个游戏月回款，尚余${Math.max(0,investment.dueMonth-elapsed)}个月`}`;
+      const note=document.createElement('small');note.textContent=`开始：第${investment.startedMonth ?? "?"}个月 · 投入：${Number.isSafeInteger(investment.investedWen)?formatWen(investment.investedWen):'旧记录未留金额'} · ${investment.resolved?`已回款 ${formatWen(investment.returnWen)}`:`${progress} · 预计第${investment.dueMonth}个游戏月回款，尚余${Math.max(0,investment.dueMonth-elapsed)}个月`}`;
       detail.append(name,note);row.append(detail,makeItemDialogButton('查看记录',()=>showInvestmentDetail(investment.id),'small-button'));section.append(row);
     }
     itemDialogContent.append(section);
@@ -1505,7 +1505,7 @@ function showAssetsDrawer(trigger) {
 function showInvestmentDetail(id){
   const investment=currentGameState.economy.pendingInvestments.find(entry=>entry.id===id);if(!investment)return showAssetsDrawer();
   itemDialogCategory.textContent='短期投资';itemDialogTitle.textContent=investment.label;itemDialogContent.replaceChildren();
-  const lines=[`投入：${Number.isSafeInteger(investment.investedWen)?formatWen(investment.investedWen):'旧存档未记录，无法核实'}`,`当前：${investment.resolved?'已结算':'等待回款'}`,`预计回款：第${investment.dueMonth}个游戏月`,...(investment.resolved?[`实际回款：${formatWen(investment.returnWen)} · ${Number.isSafeInteger(investment.settledMonth)?`第${investment.settledMonth}个月入账`:'旧记录未留实际入账月份'}`]:[]),...(investment.history??[]).map(entry=>entry.text)];
+  const lines=[`投入：${Number.isSafeInteger(investment.investedWen)?formatWen(investment.investedWen):'旧存档未记录，无法核实'}`,`开始：第${investment.startedMonth ?? "?"}个月 · 当前：${investment.resolved?'已结算':'等待回款'}`,`预计回款：第${investment.dueMonth}个游戏月`,...(investment.resolved?[`实际回款：${formatWen(investment.returnWen)}（本金${formatWen(investment.investedWen)}，盈亏${formatWen(investment.profitWen ?? investment.returnWen - investment.investedWen)}） · ${Number.isSafeInteger(investment.settledMonth)?`第${investment.settledMonth}个月入账`:'旧记录未留实际入账月份'}`]:[]),...(investment.history??[]).map(entry=>entry.text)];
   itemDialogContent.append(drawerSection('投资记录',lines,''),makeItemDialogButton('返回家业',()=>showAssetsDrawer(),'secondary-button'));
 }
 
@@ -1569,12 +1569,12 @@ function showRelationsDrawer(trigger) {
       .filter((promise) => promise.personId === person.id && promise.status === "pending")
       .map((promise) => `承诺：${promise.description}`);
     const debts = relation.debts?.filter((debt) => debt.status === "pending").map(() => "尚有一笔借款未归还") ?? [];
-    const memories = relation.memories.slice(0, 3).map((memory) => memory.text);
+
     const gender = person.gender === "male" || person.gender === "男" ? "男" : person.gender === "female" || person.gender === "女" ? "女" : "未详";
     const age = Number.isFinite(person.birthMonth) ? Math.floor((currentGameState.economy.calendar.monthsElapsed - person.birthMonth) / 12) : person.age;
     const knownTraits = person.revealedTraits?.length ? person.revealedTraits.join("、") : "尚待了解";
     const abilities = Object.entries(person.abilities ?? {}).slice(0, 4).map(([key, value]) => `${statLabels[key] ?? key} ${value}`);
-    itemDialogContent.append(drawerSection(`${person.name} · ${relation.relationStage}`, [`${gender} · ${age}岁 · ${person.occupation}`, window.FamilyLife.renderHeartMeter(relation.value), `已知性格 ${person.revealedTraits?.length ?? 0}/6：${knownTraits}`, ...abilities, person.description ?? relation.currentSituation, ...memories, ...promises, ...debts], "尚无共同经历"));
+    itemDialogContent.append(drawerSection(`${person.name} · ${relation.relationStage}`, [`${gender} · ${age}岁 · ${person.occupation}`, window.FamilyLife.renderHeartMeter(relation.value), `已知性格 ${person.revealedTraits?.length ?? 0}/6：${knownTraits}`, `健康：${person.healthState ?? person.status ?? "未记录"}`], "尚无共同经历"));
   });
   if (!known.length) itemDialogContent.append(drawerSection("人物关系", [], "尚未结识值得记下的人"));
 }
@@ -1626,10 +1626,15 @@ function makeFamilyTreeNode(member) {
     fallbackText: member.name.slice(0, 1),
   });
   const caption = document.createElement("span");
-  caption.textContent = `${member.name} · ${member.age}岁 · ${member.relation}`;
+  caption.textContent = `${member.name} · ${member.age}岁 · ${member.relation}${member.role === "child" && member.age < 18 ? ` · 本年互动 ${childInteractionsThisYear(member)}/2` : ""}`;
   button.append(portrait, caption);
   button.addEventListener("click", () => showFamilyMemberCard(member.id));
   return button;
+}
+
+function childInteractionsThisYear(child) {
+  const year = Math.floor(currentGameState.economy.calendar.monthsElapsed / 12);
+  return (child.interactions ?? []).filter(entry => entry.year === year).length;
 }
 
 function showFamilyMemberCard(id) {
@@ -1650,12 +1655,15 @@ function showFamilyMemberCard(id) {
   const knownPersonality = protagonist ? currentGameState.revealedPersonalityTraits
     : member.role === "child" ? member.revealedPersonalityTraits
       : (currentGameState.socialPeople?.[id]?.revealedTraits ?? member.revealedTraits);
-  itemDialogContent.append(drawerSection("近况", [`${member.age}岁 · ${member.relation} · ${currentStatus}`, ...(member.role === "child" ? [`来历：${member.adoptionSource ?? "家庭添丁"}`, `近来：${member.currentActivity ?? "在家中成长"}`,...(member.childInterests?.length?[`兴趣：${member.childInterests.join("、")}`]:[]),...(member.childWish?.interest?[`曾想学习：${member.childWish.interest}`]:[]),...(member.adultOutcome?[`成年去向：${member.adultOutcome}`]:[])] : []), ...(!protagonist ? [window.FamilyLife.renderHeartMeter(closeness)] : []), `已知性格 ${knownPersonality?.length ?? 0}/6：${knownPersonality?.join("、") || "尚待了解"}`, ...abilities, ...(member.memories ?? []).slice(-3).map(entry => entry.text)], "暂无记录"));
+  itemDialogContent.append(drawerSection("近况", [`${member.age}岁 · ${member.relation} · ${currentStatus}`, ...(member.role === "child" ? [`来历：${member.adoptionSource ?? "家庭添丁"}`, `近来：${member.currentActivity ?? "在家中成长"}`,...(member.childInterests?.length?[`兴趣：${member.childInterests.join("、")}`]:[]),...(member.childWish?.interest?[`曾想学习：${member.childWish.interest}`]:[]),...(member.adultOutcome?[`成年去向：${member.adultOutcome}`]:[])] : []), ...(!protagonist ? [window.FamilyLife.renderHeartMeter(closeness)] : []), `已知性格 ${knownPersonality?.length ?? 0}/6：${knownPersonality?.join("、") || "尚待了解"}`, ...(member.role === "child" && member.age < 18 ? [`本年互动 ${childInteractionsThisYear(member)}/2`] : [])], "暂无记录"));
   if (member.role === "child" && member.age < 18) {
     const actions = document.createElement("div");
     actions.className = "item-actions";
     [["陪伴", "talk"], ["一起玩耍", "play"], ["请先生指点（1两）", "tutor"]].forEach(([label, action]) => {
-      actions.append(makeItemDialogButton(label, () => {
+      const actionButton = makeItemDialogButton(label, () => {
+        if (actions.dataset.settling === "true") return;
+        actions.dataset.settling = "true";
+        actions.querySelectorAll("button").forEach(button => button.disabled = true);
         const result = window.FamilyLife.interactChild(currentGameState, id, action);
         showFamilyMemberCard(id);
         const note = document.createElement("p");
@@ -1663,7 +1671,9 @@ function showFamilyMemberCard(id) {
         note.textContent = result.message;
         itemDialogContent.prepend(note);
         if (result.ok) { platformService.scheduleAutoSave(currentGameState, "family_interaction"); renderEventStats(); }
-      }));
+      });
+      actionButton.classList.add("child-interaction-button");
+      actions.append(actionButton);
     });
     itemDialogContent.append(actions);
   }
@@ -2188,7 +2198,9 @@ function applySpecialAction(option) {
   }
   if (action.type === "market-leave") {
     currentGameState.economy.market.presentedVisit = currentGameState.economy.market.triggeredCount;
-    return ["你已经看过本次市集机会，未购买的内容会继续按有效期保留或过期。"];
+    currentGameState.economy.market.active = false;
+    currentGameState.economy.market.offers = [];
+    return ["你离开了本次市集，剩余机会已经结束。"];
   }
   if (action.type === "rumor") {
     const result = economyEngine.prepareForRumor(currentGameState, action.rumorId, action.preparationId, economyConfig);
@@ -2401,8 +2413,7 @@ function renderEvent({ focus = true } = {}) {
       const shownAge = Number.isFinite(person.birthMonth) ? Math.max(0,Math.floor((currentGameState.economy.calendar.monthsElapsed-person.birthMonth)/12)) : person.age;
       const knownTraits = person.revealedTraits?.length ? person.revealedTraits.join("、") : "尚待了解";
       const abilities = Object.entries(person.abilities ?? {}).slice(0, 2).map(([key, value]) => `${statLabels[key] ?? key}${value}`).join(" · ");
-      const memory = relation?.memories?.find((entry) => entry.importance >= 2)?.text;
-      details.textContent = `${person.name} · ${shownAge}岁 · ${person.gender === "male" ? "男" : person.gender === "female" ? "女" : "未详"} · ${person.occupation ?? "身份未详"}\n性格：${knownTraits} · ${abilities || "能力尚未了解"}\n关系：${relation?.relationStage ?? "未相识"} ${relation ? window.FamilyLife.renderHeartMeter(relation.value) : ""}${memory ? `\n共同经历：${memory}` : ""}`;
+      details.textContent = `${person.name} · ${shownAge}岁 · ${person.gender === "male" ? "男" : person.gender === "female" ? "女" : "未详"} · ${person.occupation ?? "身份未详"}\n性格：${knownTraits} · ${abilities || "能力尚未了解"}\n关系：${relation?.relationStage ?? "未相识"} ${relation ? window.FamilyLife.renderHeartMeter(relation.value) : ""}`;
       profile.append(portrait, details);
       eventDescription.after(profile);
     }
@@ -3396,7 +3407,7 @@ function showMarketDrawer(onExit=null){
     button.disabled=!market.active||stock<=0||offer.expiresAt<=elapsed;
     row.append(quantity,button);itemDialogContent.append(row);
   });
-  itemDialogContent.append(makeItemDialogButton('离开市集',()=>itemDialog.close(),'secondary-button'));
+  itemDialogContent.append(makeItemDialogButton('离开市集',()=>{ market.active=false; market.offers=[]; renderEventStats(); platformService.scheduleAutoSave(currentGameState, "market_leave"); itemDialog.close(); },'secondary-button'));
 }
 itemDialog.addEventListener('close',()=>{const exit=marketExitCallback;marketExitCallback=null;if(exit)exit();});
 

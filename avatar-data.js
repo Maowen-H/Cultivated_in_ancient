@@ -1,23 +1,17 @@
 (function () {
   const AVATAR_MANIFEST = {
-    infant: { id: "infant", src: "assets/avatars/avatar_infant.png" },
+    infant: { id: "infant", src: "assets/avatars/optimized/avatar_infant.webp" },
     male: [1, 2, 3, 4, 5].map((number) => ({
       id: `male_${String(number).padStart(2, "0")}`,
-      src: `assets/avatars/avatar_male_${String(number).padStart(2, "0")}.png`,
+      src: `assets/avatars/optimized/avatar_male_${String(number).padStart(2, "0")}_adult.webp`,
     })),
     female: [1, 2, 3, 4, 5].map((number) => ({
       id: `female_${String(number).padStart(2, "0")}`,
-      src: `assets/avatars/avatar_female_${String(number).padStart(2, "0")}.png`,
+      src: `assets/avatars/optimized/avatar_female_${String(number).padStart(2, "0")}_adult.webp`,
     })),
   };
   const optimizedRoot = "assets/avatars/optimized";
 
-  const positions = {
-    child: "0% 0%",
-    adult: "100% 0%",
-    middle: "0% 100%",
-    elder: "100% 100%",
-  };
   const imageLoads = new Map();
   const scheduledNext = new Set();
 
@@ -84,10 +78,10 @@
 
   function frameFor(gender, avatarId, age) {
     const stage = stageForAge(age);
-    if (stage === "infant") return { ...AVATAR_MANIFEST.infant, src: `${optimizedRoot}/avatar_infant.png`, stage, backgroundSize: "cover", backgroundPosition: "center" };
+    if (stage === "infant") return { ...AVATAR_MANIFEST.infant, src: `${optimizedRoot}/avatar_infant.webp`, stage };
     const avatar = findAvatar(gender, avatarId) ?? getAvatarPoolByGender(gender)[0];
-    if (!avatar) return { ...AVATAR_MANIFEST.infant, src: `${optimizedRoot}/avatar_infant.png`, stage, backgroundSize: "cover", backgroundPosition: "center" };
-    return { ...avatar, src: `${optimizedRoot}/avatar_${avatar.id}_${stage}.png`, stage, backgroundSize: "cover", backgroundPosition: "center" };
+    if (!avatar) return { ...AVATAR_MANIFEST.infant, src: `${optimizedRoot}/avatar_infant.webp`, stage };
+    return { ...avatar, src: `${optimizedRoot}/avatar_${avatar.id}_${stage}.webp`, stage };
   }
 
   function preloadNextStage(gender, avatarId, age) {
@@ -103,13 +97,12 @@
 
   function render(container, { gender, avatarId, age, fallbackText = "头像" }) {
     const frame = frameFor(gender, avatarId, age);
-    const sprite = document.createElement("span");
+    const sprite = document.createElement("img");
     sprite.className = `avatar-sprite avatar-sprite--${frame.stage}`;
     sprite.setAttribute("role", "img");
     sprite.setAttribute("aria-label", `${age}岁人物头像`);
-    sprite.style.backgroundImage = `url("${frame.src}")`;
-    sprite.style.backgroundSize = frame.backgroundSize;
-    sprite.style.backgroundPosition = frame.backgroundPosition;
+    sprite.src = frame.src;
+    sprite.alt = `${age}岁人物头像`;
     const fallback = document.createElement("span");
     fallback.className = "avatar-placeholder";
     fallback.textContent = fallbackText;

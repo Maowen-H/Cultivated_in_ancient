@@ -75,7 +75,7 @@
     state.economy = {
       calendar: { month: 1, monthsElapsed: 0 },
       ledger: [], lastSettlement: null, lastAdvanceSummary: null,
-      market: { active: false, offers: [], activeUntil: 0, cooldownUntil: 0, triggeredCount: 0, presentedVisit: 0, lastCombinations: [] },
+      market: { active: false, offers: [], activeUntil: 0, cooldownUntil: 0, triggeredCount: 0, presentedVisit: 0, lastCombinations: [], lastOpenedYear: -1 },
       rumors: initializeRumors(config, random), largeCrisisUsed: false,
       upgrades: {}, pendingInvestments: [],
       assetSequence: 0,
@@ -336,7 +336,7 @@
 
   function availableMarketOffers(state, config) {
     const market = state.economy?.market;
-    if (!market?.active) return [];
+    if (!market?.active || !Array.isArray(market.offers)) return [];
     const elapsed = state.economy.calendar.monthsElapsed;
     return market.offers.filter((offer) => {
       if ((offer.stock ?? 1) <= 0 || offer.expiresAt <= elapsed) return false;
@@ -368,15 +368,17 @@
   function refreshMarket(state, config, random = Math.random, force = false) {
     const market = state.economy.market;
     const elapsed = state.economy.calendar.monthsElapsed;
-    const awaitingPresentation = market.active && market.presentedVisit < market.triggeredCount;
-    if (!awaitingPresentation) market.offers = market.offers.filter((offer) => offer.expiresAt > elapsed);
-    if (!awaitingPresentation && market.active && (elapsed >= market.activeUntil || market.offers.length === 0)) {
+    market.offers = Array.isArray(market.offers) ? market.offers : [];
+    market.offers = market.offers.filter((offer) => (offer.stock ?? 1) > 0 && offer.expiresAt > elapsed);
+    if (market.active && (elapsed >= market.activeUntil || market.offers.length === 0 || !availableMarketOffers(state, config).length)) {
       market.active = false;
       market.offers = [];
       market.cooldownUntil = elapsed + config.market.cooldownMonths;
     }
     if (market.active) return market.offers;
-    if (!force && elapsed < market.cooldownUntil) return market.offers;
+    const year = Math.floor(elapsed / 12);
+    const openedThisYear = market.lastOpenedYear === year || (market.lastOpenedYear == null && market.offers.some(offer => Math.floor(Number(offer.offerId?.match(/-(\d+)$/)?.[1] ?? -12) / 12) === year));
+    if (!force && elapsed < market.cooldownUntil && (openedThisYear || elapsed % 12 < 10)) return market.offers;
     const month = state.economy.calendar.month;
     let chance = config.market.baseTriggerChance;
     if (state.annualFocus === "trade") chance += config.market.tradeFocusBonus;
@@ -384,7 +386,7 @@
     if (config.market.harvestMonths.includes(month)) chance += config.market.harvestBonus;
     if (Object.values(state.relationships ?? {}).some((relation) => relation.value >= 3)) chance += config.market.relationshipBonus;
     if (state.economy.rumors.some((rumor) => !rumor.revealed && rumor.tags.includes("trade"))) chance += config.market.rumorBonus;
-    const guaranteed = market.triggeredCount === 0 && elapsed >= config.market.guaranteedByMonth;
+    const guaranteed = !openedThisYear && elapsed % 12 >= config.market.guaranteedByMonth;
     if (!force && !guaranteed && random() >= Math.min(config.market.maxTriggerChance, chance)) return market.offers;
     const desired = config.market.minOffers + Math.floor(random() * (config.market.maxOffersPerVisit - config.market.minOffers + 1));
     const selected = [];
@@ -394,6 +396,7 @@
       selected.push(item);
       candidates = candidates.filter((entry) => entry.id !== item.id);
     }
+    if (!selected.length) return market.offers;
     let combination = selected.map((item) => item.id).sort().join("|");
     if (combination === market.lastCombinations.at(-1) && candidates.length) {
       selected[selected.length - 1] = candidates[0];
@@ -412,6 +415,7 @@
     market.active = true;
     market.activeUntil = Math.max(...market.offers.map((offer) => offer.expiresAt));
     market.triggeredCount += 1;
+    market.lastOpenedYear = year;
     market.lastCombinations.push(combination);
     market.lastCombinations = market.lastCombinations.slice(-3);
     if (state.eventSchedule) state.eventSchedule.guarantees.market = true;
@@ -455,6 +459,7 @@
     }
     offer.stock=stock-quantity;
     if(claimId)state.economy.purchaseClaims.push(claimId);
+    if (!availableMarketOffers(state, config).length) { market.active = false; market.offers = []; }
     if(offer.item?.id==='drought-seeds')state.flags['drought-seeds']=true;
     if(offer.item?.id==='medicine-stock')state.flags['medicine-stock']=true;
     return {ok:true,message:`已购入${offer.name} ×${quantity}，支付${window.MoneyUtils.formatWen(total)}。`};
@@ -479,14 +484,22 @@
     let received=0;
     state.economy.pendingInvestments.forEach((investment) => {
       if (investment.resolved || investment.dueMonth > elapsed) return;
+      const principal = Number.isSafeInteger(investment.investedWen) ? investment.investedWen : null;
+      if (principal === null) { investment.resolved = true; investment.history ??= []; investment.history.push({month:elapsed,text:"旧投资缺少可核实本金，未自动结算。"}); return; }
+      const rumor = state.economy.rumors.some(entry => entry.tags?.includes("trade") && entry.reliability === "reliable" && !entry.revealed) ? 0.035 : 0;
+      const skill = Math.min(0.06, (state.commerce ?? 0) / 1000);
+      const relation = Object.values(state.relationships ?? {}).some(entry => entry.value >= 3) ? 0.02 : 0;
+      const variation = (Math.random() - 0.5) * 0.28;
+      const profit = Math.round(principal * Math.max(-0.18, Math.min(0.22, variation + rumor + skill + relation)));
+      investment.returnWen = principal + profit; investment.profitWen = profit;
       state.moneyWen = window.MoneyUtils.clampWen(state.moneyWen + investment.returnWen);
       syncMoney(state);
       investment.resolved = true;
       investment.settledMonth=elapsed;
       investment.receiptId??=`investment-return:${investment.id}`;
       (investment.history??=[]).push({id:investment.receiptId,month:elapsed,text:`到期收回${window.MoneyUtils.formatWen(investment.returnWen)}。`});
-      received+=investment.returnWen;
-      recordLedger(state, { type: "investment", year: state.demoYear, month: state.economy.calendar.month, absoluteMonth: elapsed, label: `${investment.label}回款`, lines: [{ label: "投资回款", amount: investment.returnWen }], income: investment.returnWen, expense: 0, net: investment.returnWen });
+      received += profit;
+      recordLedger(state, { type: "investment", year: state.demoYear, month: state.economy.calendar.month, absoluteMonth: elapsed, label: `${investment.label}回款`, lines: [{ label: "收回本金", amount: principal }, { label: "投资盈亏", amount: profit }], income: Math.max(0, profit), expense: Math.max(0, -profit), net: profit });
       state.economy.notices.push(`${investment.label}已经结算回款。`);
     });
     return received;
