@@ -84,6 +84,7 @@
       notices: [],
     };
     window.AssetEngine?.migrate(state);
+    window.FarmEngine?.migrate(state);
     return state.economy;
   }
 
@@ -142,7 +143,12 @@
 
   function calculateAssetIncome(state, random = null) {
     const month = state.economy.calendar.month;
+    let occupiedOwned = (state.farm?.batches ?? []).filter(batch => !batch.harvested).reduce((n, batch) => n + (batch.landUse?.owned ?? Math.min(batch.acres, window.FarmEngine?.owned(state) ?? 0)), 0);
     return Object.values(state.assets).flatMap((asset) => {
+      const acres = asset.type === "field" ? Math.max(1, asset.quantity ?? 1) : 0;
+      const occupied = Math.min(acres, occupiedOwned);
+      if (asset.type === "field") occupiedOwned -= occupied;
+      if (acres && occupied === acres) return [];
       if(Number.isFinite(asset.incomePausedUntil) && state.economy.calendar.monthsElapsed < asset.incomePausedUntil)return [];
       if (!assetEarnsThisMonth(asset, month) || !asset.baseIncome) return [];
       const variation = random && asset.variance ? 1 + (random() * 2 - 1) * asset.variance : 1;
@@ -154,7 +160,7 @@
       const levelMultiplier = 1;
       const helperMultiplier = asset.flags?.includes("has-helper") ? 1.08 : 1;
       const rumorMultiplier = state.economy?.rumors?.some((rumor) => rumor.id === "trade-road-break" && rumor.revealed && rumor.severity === "severe" && ["shop", "workshop"].includes(asset.type)) ? 0.82 : 1;
-      return [{ key: `asset-income:${asset.instanceId}`, label: `${asset.name}收益`, amount: Math.round((window.AssetEngine?.incomeBase(asset) ?? asset.baseIncome) * variation * focusBonus * toolBonus * seedBonus * conditionMultiplier * levelMultiplier * helperMultiplier * rumorMultiplier) }];
+      return [{ key: `asset-income:${asset.instanceId}`, label: `${asset.name}收益`, amount: Math.round((window.AssetEngine?.incomeBase(asset) ?? asset.baseIncome) * (acres ? (acres - occupied) / acres : 1) * variation * focusBonus * toolBonus * seedBonus * conditionMultiplier * levelMultiplier * helperMultiplier * rumorMultiplier) }];
     });
   }
 
@@ -296,6 +302,7 @@
     else state.age = 15 + Math.floor(calendar.monthsElapsed / 12);
     window.FamilyLife?.captureChildNodes(state);
     refreshMarket(state, config, random);
+    window.FarmEngine?.advanceMonth(state);
     if (!state.economy.repairResolved && !state.economy.repairIncident && calendar.monthsElapsed >= 12) {
       state.economy.repairIncident = JSON.parse(JSON.stringify(config.repairIncident));
       const home = state.assets.home;
@@ -370,7 +377,7 @@
     const elapsed = state.economy.calendar.monthsElapsed;
     market.offers = Array.isArray(market.offers) ? market.offers : [];
     market.offers = market.offers.filter((offer) => (offer.stock ?? 1) > 0 && offer.expiresAt > elapsed);
-    if (market.active && (elapsed >= market.activeUntil || market.offers.length === 0 || !availableMarketOffers(state, config).length)) {
+    if (market.active && (elapsed >= market.activeUntil || (!availableMarketOffers(state, config).length && !(window.FarmEngine?.marketActivity(state) ?? 0)))) {
       market.active = false;
       market.offers = [];
       market.cooldownUntil = elapsed + config.market.cooldownMonths;
@@ -396,6 +403,10 @@
       selected.push(item);
       candidates = candidates.filter((entry) => entry.id !== item.id);
     }
+    if (window.FarmEngine && (state.farm?.everFarming || state.annualFocus === "farming") && window.FarmEngine.owned(state) === 0 && !selected.some(item => item.id === "field-offer")) {
+      const field = config.marketCatalog.find(item => item.id === "field-offer");
+      if (field) selected.push(field);
+    }
     if (!selected.length) return market.offers;
     let combination = selected.map((item) => item.id).sort().join("|");
     if (combination === market.lastCombinations.at(-1) && candidates.length) {
@@ -406,7 +417,7 @@
     market.offers = selected.map((item) => ({
       offerId: `${item.id}-${elapsed}`, catalogId: item.id, name: item.name,
       purchaseType: item.purchaseType, price: Math.round(item.price * (severeRumor ? 1.1 : 1)),
-      stock: config.development.marketStock[item.purchaseType]??1, basePrice: item.price,
+      stock: item.id === "field-offer" ? Math.max(1, 20 - (window.FarmEngine?.owned(state) ?? 0)) : config.development.marketStock[item.purchaseType]??1, basePrice: item.price,
       assetTemplate: item.assetTemplate, item: item.item, resource: item.resource,
       upgradeId: item.upgradeId, maxLevel: item.maxLevel, levelNames: item.levelNames,
       returnAfterMonths: item.returnAfterMonths, returnMoney: item.returnMoney,
@@ -424,6 +435,7 @@
 
   function offerQuote(state, offer, config) {
     const catalog=config.marketCatalog.find(item=>item.id===offer.catalogId);
+    if (offer.catalogId === "field-offer") return window.FarmEngine?.ensureMarketPrices(state)?.landUnitWen ?? offer.price;
     if(offer.purchaseType==='asset')return window.AssetEngine.quote(state,offer.assetTemplate,offer.price??catalog?.price)?.cost??0;
     return window.MoneyUtils.normalizeWen(offer.price);
   }
@@ -438,14 +450,14 @@
     if(!Number.isSafeInteger(quantity)||quantity<1||quantity>stock)return {ok:false,message:'数量不合法或库存不足。'};
     if(catalog&&!marketItemAllowed(catalog,state,config))return {ok:false,message:'已达到持有上限。'};
     if(offer.item){const d=window.ItemActions.definitionFor(offer.item);if((state.items[d.id]?.quantity??0)+quantity>(d.maxQuantity??99))return {ok:false,message:'持有数量将超过上限。'};}
-    if(['asset','upgrade','unique','investment'].includes(offer.purchaseType)&&quantity!==1)return {ok:false,message:'这类机会每次只能购买一份。'};
+    if((['asset','upgrade','unique','investment'].includes(offer.purchaseType) && offer.catalogId !== 'field-offer') && quantity!==1)return {ok:false,message:'这类机会每次只能购买一份。'};
     const unit=offerQuote(state,offer,config),total=unit*quantity;
     if(!Number.isSafeInteger(total)||total<=0||state.moneyWen<total)return {ok:false,message:'现银不足。'};
     if(offer.purchaseType==='asset'){
-      const result=window.AssetEngine.purchase(state,offer.assetTemplate,offer.price??catalog?.price,false,false,unit);if(!result.ok)return result;
+      const result=offer.catalogId==='field-offer' ? window.FarmEngine.buyLand(state,quantity,unit) : window.AssetEngine.purchase(state,offer.assetTemplate,offer.price??catalog?.price,false,false,unit);if(!result.ok)return result;
     }else{
       state.moneyWen-=total;
-      if(offer.item)window.ItemActions.addItem(state,{...offer.item,purchasePrice:unit},quantity);
+      if(offer.item)window.ItemActions.addItem(state,{...offer.item,purchasePrice:unit,paidPurchase:true},quantity);
       if(offer.resource)state.grain+=(offer.resource.grain??0)*quantity;
       if(offer.purchaseType==='upgrade'){const level=(state.economy.upgrades[offer.upgradeId]??0)+1;state.economy.upgrades[offer.upgradeId]=level;state.items[offer.upgradeId]={id:offer.upgradeId,label:offer.levelNames[level],level,quantity:1};}
       if(offer.purchaseType==='investment'){
@@ -459,7 +471,7 @@
     }
     offer.stock=stock-quantity;
     if(claimId)state.economy.purchaseClaims.push(claimId);
-    if (!availableMarketOffers(state, config).length) { market.active = false; market.offers = []; }
+    if (!availableMarketOffers(state, config).length && !(window.FarmEngine?.marketActivity(state) ?? 0)) { market.active = false; market.offers = []; }
     if(offer.item?.id==='drought-seeds')state.flags['drought-seeds']=true;
     if(offer.item?.id==='medicine-stock')state.flags['medicine-stock']=true;
     return {ok:true,message:`已购入${offer.name} ×${quantity}，支付${window.MoneyUtils.formatWen(total)}。`};

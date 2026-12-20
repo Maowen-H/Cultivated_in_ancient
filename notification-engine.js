@@ -40,7 +40,7 @@
     snapshot.assets ??= [];
     snapshot.relations ??= {};
     const market = state.economy?.market;
-    if (market?.active && market.lastOpenedYear === Math.floor(month(state) / 12) && window.EconomyEngine.availableMarketOffers(state, window.ECONOMY_CONFIG).length) add(state, 'market', 'market', String(market.triggeredCount));
+    if (market?.active && market.lastOpenedYear === Math.floor(month(state) / 12) && (window.EconomyEngine.availableMarketOffers(state, window.ECONOMY_CONFIG).length || window.FarmEngine?.marketActivity(state))) add(state, 'market', 'market', String(market.triggeredCount));
     else clear(state, n => n.type === 'market');
     const year = Math.floor(month(state) / 12);
     for (const child of Object.values(state.householdMembers ?? {}).filter(m => m.role === 'child')) {
@@ -49,6 +49,7 @@
       else clear(state, n => n.type === 'child' && n.objectId === child.id);
     }
     clear(state, n => n.type === 'child' && !String(n.notificationId).endsWith(`:${year}`));
+    for (const batch of state.farm?.batches ?? []) if (!batch.harvested && window.FarmEngine?.stage(batch, month(state)) === "mature") add(state, "asset", "farmland", `harvest:${batch.id}`);
     for (const id of Object.keys(state.assets ?? {})) if (!snapshot.assets.includes(id)) add(state, 'asset', id, `acquired:${month(state)}`);
     snapshot.assets = Object.keys(state.assets ?? {});
     const upgradeKey = eligibleUpgrade(state);

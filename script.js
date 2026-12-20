@@ -772,7 +772,7 @@ eventImportantArt.addEventListener("error", () => { eventImportantArt.hidden = t
 function updateSceneNotice() {
   if (!currentGameState?.economy || eventScreen.hidden) return;
   window.NotificationEngine.sync(currentGameState);
-  const marketCount = economyEngine.availableMarketOffers(currentGameState, economyConfig).length;
+  const marketCount = economyEngine.availableMarketOffers(currentGameState, economyConfig).length + (currentGameState.economy.market.active ? window.FarmEngine.marketActivity(currentGameState) : 0);
   const completed = Object.values(currentGameState.constructionProjects ?? {}).find(project => project.status === "complete" && Date.now() - (project.completedAt ?? 0) < 10 * 60 * 1000);
   sceneNotice.hidden = !marketCount && !completed;
   sceneNotice.textContent = marketCount ? `市集开放 · ${marketCount}项` : completed ? "住宅施工完成" : "";
@@ -1296,7 +1296,8 @@ function showSellView(item) {
   const wrap = document.createElement("div");
   wrap.className = "item-subview";
   const quantityLabel = document.createElement("label");
-  quantityLabel.textContent = `当前数量 ${item.quantity} · 单件售价 ${formatWen(unitPrice)}`;
+  const average = item.averagePurchaseWen;
+  quantityLabel.textContent = `当前数量 ${item.quantity} · 历史平均购买价 ${average != null ? formatWen(average) : "剧情获得或无购买成本"} · 当前出售价 ${formatWen(unitPrice)} · 每件预计${average == null ? "盈亏未知" : `盈亏 ${formatWen(unitPrice - average, true)}`}`;
   const input = document.createElement("input");
   input.type = "number";
   input.min = "1";
@@ -1371,11 +1372,20 @@ function showInventoryDialog() {
       const title = document.createElement("strong");
       title.textContent = `${item.name} ×${item.quantity}`;
       const description = document.createElement("small");
-      description.textContent = item.description;
+      description.textContent = `${item.description} · ${item.averagePurchaseWen != null ? `平均购买价 ${formatWen(item.averagePurchaseWen)}` : "剧情获得或无购买成本"}`;
       text.append(title, description);
       entry.append(icon, text, makeItemDialogButton("查看", () => showItemDetail(item), "small-button"));
       itemDialogContent.append(entry);
     });
+  }
+  const farm = window.FarmEngine.migrate(currentGameState);
+  for (const [id, quantity] of Object.entries(farm.seeds)) if (quantity > 0) {
+    const crop = window.FarmEngine.crops[id];
+    itemDialogContent.append(drawerSection(`${crop.icon} ${crop.name}种子 ×${quantity}`, [`来源：市集或剧情 · 平均种子成本 ${formatWen(farm.seedCostWen?.[id] ?? 0)} · 在家业田产中播种`], ''));
+  }
+  for (const [id, stock] of Object.entries(farm.harvestInventory)) if (stock.quantity > 0) {
+    const crop = window.FarmEngine.crops[id];
+    itemDialogContent.append(drawerSection(`${crop.icon} ${crop.name} ×${stock.quantity}`, [`来源：自家田地收获 · 累计种植成本 ${formatWen(stock.totalCostWen)} · 仅在市集开放时出售`], ''));
   }
   if (!itemDialog.open) itemDialog.showModal();
 }
@@ -1453,10 +1463,15 @@ function appendAssetOverview(target, { includeProjects = true } = {}) {
   const fields = assets.filter((asset) => asset.type === "field");
   const farmIncome = fields.reduce((sum, asset) => sum + window.AssetEngine.incomeBase(asset), 0);
   const farmMaintenance = fields.reduce((sum, asset) => sum + (asset.maintenance ?? 0), 0);
-  target.append(primaryPageCard("田产", [
-    `${fields.length} 亩 · 预计季度收益 ${formatWen(farmIncome)}`,
-    `维护 ${formatWen(farmMaintenance)}/月 · ${fields.some((asset) => !["良好", "尚可", "active"].includes(asset.status)) ? "有田地待处理" : "经营平稳"}`,
-  ], "查看全部田地", () => showAssetGroupDetail("field")));
+  const farm = window.FarmEngine.migrate(state);
+  const lease = window.FarmEngine.activeLeases(state);
+  const occupied = farm.batches.filter(batch => !batch.harvested).reduce((sum, batch) => sum + batch.acres, 0);
+  const landCard = primaryPageCard("田产", [
+    `自有 ${window.FarmEngine.owned(state)}亩 · 租赁 ${window.FarmEngine.leased(state)}亩 · 耕种 ${occupied}亩 · 空闲 ${window.FarmEngine.available(state)}亩`,
+    lease.length ? lease.map(entry => `租田${entry.acres}亩 · 剩余${Math.floor((entry.endMonth - state.economy.calendar.monthsElapsed) / 12)}年${(entry.endMonth - state.economy.calendar.monthsElapsed) % 12}个月`).join('；') : `托管田地预计季度收益 ${formatWen(farmIncome)} · 维护 ${formatWen(farmMaintenance)}/月`,
+  ], "进入田产与耕种", () => showFarmlandDrawer());
+  if (window.NotificationEngine.active(state, 'asset', 'farmland').length || window.FarmEngine.activeLeases(state).some(entry => window.NotificationEngine.active(state, 'asset', entry.id).length)) landCard.append(notificationBadge(1));
+  target.append(landCard);
   const enterpriseTypes = ["shop", "workshop", "rental", "warehouse"];
   const enterpriseNames = { shop: "店铺", workshop: "作坊", rental: "出租小院", warehouse: "仓库" };
   const industryLines = [];
@@ -1477,6 +1492,74 @@ function appendAssetOverview(target, { includeProjects = true } = {}) {
   ], "查看项目记录", () => showAssetsDrawer()));
 }
 
+function showFarmlandDrawer() {
+  const state = currentGameState, farm = window.FarmEngine.migrate(state), now = state.economy.calendar.monthsElapsed;
+  openToolDrawer('家业详情', '田产与耕种');
+  const fields = Object.values(state.assets ?? {}).filter(asset => asset.type === 'field');
+  const owned = window.FarmEngine.owned(state), leased = window.FarmEngine.leased(state);
+  const occupied = farm.batches.filter(batch => !batch.harvested).reduce((sum, batch) => sum + batch.acres, 0);
+  itemDialogContent.append(drawerSection('田产总览', [
+    `自有${owned}亩 · 租赁${leased}亩 · 耕种${occupied}亩 · 空闲${window.FarmEngine.available(state)}亩`,
+    `历史购置成本 ${formatWen(fields.reduce((sum, asset) => sum + (asset.acquisitionCost ?? 0), 0))}`,
+    ...window.FarmEngine.activeLeases(state).map(entry => `租田${entry.acres}亩 · 剩余${Math.floor((entry.endMonth - now) / 12)}年${(entry.endMonth - now) % 12}个月`),
+  ], '目前没有田地'));
+  const plots = document.createElement('section'); plots.className = 'farm-plots';
+  const title = document.createElement('h3'); title.textContent = '种植批次'; plots.append(title);
+  const active = farm.batches.filter(batch => !batch.harvested);
+  if (window.FarmEngine.available(state) > 0) { const idle = document.createElement("article"); idle.className = "farm-plot farm-plot--idle"; idle.textContent = `🌱 空闲田地 ${window.FarmEngine.available(state)}亩 · 可以播种`; plots.append(idle); }
+  if (!active.length && !window.FarmEngine.available(state)) { const empty = document.createElement("p"); empty.textContent = "目前没有可耕田地。"; plots.append(empty); }
+  for (const batch of active) {
+    batch.stage = window.FarmEngine.stage(batch, now);
+    const crop = window.FarmEngine.crops[batch.cropId];
+    const plot = document.createElement('article'); plot.className = `farm-plot farm-plot--${batch.stage}`;
+    const stageText = { sown: '已播种', seedling: '幼苗', growing: '生长中', mature: '已成熟 · 可以收获' }[batch.stage];
+    plot.innerHTML = `<strong>${crop.icon} ${crop.name} · ${batch.acres}亩</strong><small>${stageText} · 第${batch.plantedMonth}个月播种 · 第${batch.matureMonth}个月成熟 · 种子成本${formatWen(batch.seedCostWen)} · 预计${batch.expectedYield}份</small>`;
+    if (batch.stage === 'mature') plot.append(makeItemDialogButton('收获这批作物', () => {
+      const result = window.FarmEngine.harvest(state, batch.id);
+      if (result.ok) { platformService.scheduleAutoSave(state, 'farm_harvest'); renderEventStats(); }
+      showFarmlandDrawer(); showDrawerFeedback(result.message, itemDialogContent, result.ok ? 'success' : 'error');
+    }, 'primary-button'));
+    plots.append(plot);
+  }
+  itemDialogContent.append(plots);
+  const seeds = Object.entries(window.FarmEngine.crops).filter(([, crop]) => state.age >= crop.minAge);
+  const controls = document.createElement('section'); controls.className = 'drawer-section';
+  const heading = document.createElement('h3'); heading.textContent = '播种'; controls.append(heading);
+  const cropSelect = document.createElement('select'); cropSelect.setAttribute('aria-label', '选择作物');
+  for (const [id, crop] of seeds) { const option = document.createElement('option'); option.value = id; option.textContent = `${crop.name} · ${crop.months}个月 · 种子${farm.seeds[id] ?? 0}份`; cropSelect.append(option); }
+  const acresInput = document.createElement('input'); acresInput.type = 'number'; acresInput.min = '1'; acresInput.max = String(Math.max(1, window.FarmEngine.available(state))); acresInput.value = '1'; acresInput.setAttribute('aria-label', '播种亩数');
+  controls.append(cropSelect, acresInput, makeItemDialogButton('播种', () => {
+    const result = window.FarmEngine.sow(state, cropSelect.value, Number(acresInput.value));
+    if (result.ok) { platformService.scheduleAutoSave(state, 'farm_sow'); renderEventStats(); }
+    showFarmlandDrawer(); showDrawerFeedback(result.message, itemDialogContent, result.ok ? 'success' : 'error');
+  }, 'primary-button'));
+  itemDialogContent.append(controls);
+  itemDialogContent.append(drawerSection('田契与旧账', fields.flatMap(asset => (asset.history ?? []).slice(-2).map(entry => `${asset.name} · 第${entry.month}个月 · ${entry.label} · ${formatWen(entry.costWen ?? asset.acquisitionCost ?? 0)}`)).slice(-8), '暂无田契记录'));
+  const directLandUnit = window.FarmEngine.landUnitPrice(state);
+  itemDialogContent.append(makeItemDialogButton(`购买1亩田地 · ${formatWen(directLandUnit)}`, () => {
+    const unit = window.FarmEngine.landUnitPrice(state);
+    const result = window.FarmEngine.buyLand(state, 1, unit);
+    if (result.ok) { platformService.scheduleAutoSave(state, 'farm_buy_land'); renderEventStats(); }
+    showFarmlandDrawer(); showDrawerFeedback(result.message, itemDialogContent, result.ok ? 'success' : 'error');
+  }));
+  const rentBox = document.createElement('section'); rentBox.className = 'drawer-section';
+  const rentTitle = document.createElement('h3'); rentTitle.textContent = '租赁田地'; rentBox.append(rentTitle);
+  const rentAcres = document.createElement('input'); rentAcres.type = 'number'; rentAcres.min = '1'; rentAcres.max = '8'; rentAcres.value = '1'; rentAcres.setAttribute('aria-label', '租赁亩数');
+  const rentYears = document.createElement('select'); rentYears.setAttribute('aria-label', '租赁年数');
+  for (const years of [1, 3]) { const option = document.createElement('option'); option.value = String(years); option.textContent = `${years}年`; rentYears.append(option); }
+  const rentPrice = document.createElement('small'); const updateRent = () => { rentPrice.textContent = `预付租金 ${formatWen((Number(rentAcres.value) || 0) * Number(rentYears.value) * 2400)}`; };
+  rentAcres.addEventListener('input', updateRent); rentYears.addEventListener('change', updateRent); updateRent();
+  const rentButton = makeItemDialogButton('确认租赁', () => {
+    if (rentButton.disabled) return; rentButton.disabled = true;
+    const result = window.FarmEngine.rent(state, Number(rentAcres.value), Number(rentYears.value));
+    if (result.ok) { platformService.scheduleAutoSave(state, 'farm_rent'); renderEventStats(); }
+    showFarmlandDrawer(); showDrawerFeedback(result.message, itemDialogContent, result.ok ? 'success' : 'error');
+  });
+  rentBox.append(rentAcres, rentYears, rentPrice, rentButton); itemDialogContent.append(rentBox);
+  clearNotifications('asset', 'farmland');
+  for (const lease of farm.leases) clearNotifications('asset', lease.id);
+}
+
 function showIndustryOverview() {
   openToolDrawer("家业详情", "产业");
   const names = { shop: "店铺", workshop: "作坊", rental: "出租小院", warehouse: "仓库" };
@@ -1490,6 +1573,7 @@ function showIndustryOverview() {
 }
 
 function showAssetGroupDetail(type) {
+  if (type === "field") return showFarmlandDrawer();
   const labels = { field: "田产", shop: "店铺", workshop: "作坊", rental: "出租小院", warehouse: "仓库" };
   openToolDrawer("家业详情", labels[type] ?? "产业");
   const entries = Object.entries(currentGameState.assets).filter(([, asset]) => asset.type === type);
@@ -1505,7 +1589,7 @@ function showAssetsDrawer(trigger) {
   openToolDrawer("家庭经营", "家业", trigger);
   window.AssetEngine.migrate(currentGameState);
   checkRealConstruction();
-  if(economyEngine.availableMarketOffers(currentGameState,economyConfig).length)itemDialogContent.append(makeItemDialogButton("进入当前市集",()=>showMarketDrawer()));
+  if(economyEngine.availableMarketOffers(currentGameState,economyConfig).length || (currentGameState.economy.market.active && window.FarmEngine.marketActivity(currentGameState)))itemDialogContent.append(makeItemDialogButton("进入当前市集",()=>showMarketDrawer()));
   if (currentGameState.economy.repairIncident) itemDialogContent.append(drawerSection("待处理", [`${currentGameState.economy.repairIncident.title} · 将在阶段事件中处理`], "暂无"));
   const assetSection = document.createElement("section");
   assetSection.className = "asset-overview";
@@ -1570,6 +1654,7 @@ function showAssetDetail(assetId) {
   const asset = currentGameState.assets[assetId];
   if (!asset) { showAssetsDrawer(); return; }
   if(asset.type==='house')return showResidenceDetail();
+  if(asset.type==='field')return showFarmlandDrawer();
   itemDialogCategory.textContent = "家业管理";
   itemDialogTitle.textContent = asset.name;
   itemDialogContent.replaceChildren();
@@ -2015,7 +2100,7 @@ function buildPendingDiseaseEvent() {
 function queueDiseaseSetback() {
   const dueMonth = currentGameState.economy.calendar.monthsElapsed + 1;
   let consequence;
-  if (currentGameState.annualFocus === "farming" && currentGameState.assets.fields) {
+  if (currentGameState.annualFocus === "farming" && window.FarmEngine.owned(currentGameState) + window.FarmEngine.leased(currentGameState) > 0) {
     consequence = {
       text: "养病时没能及时照看田间，部分收成因此受损。",
       effects: { stats: { grain: -3 }, addFlags: ["illness-farm-setback"] },
@@ -2179,6 +2264,20 @@ function applySpecialAction(option) {
     return outcome.notices ?? [];
   }
   if (action.type.startsWith("exam-")) return window.ExamEngine.applyAction(currentGameState, action, option);
+  if (action.type.startsWith('farm-')) {
+    let result;
+    if (action.type === 'farm-buy') result = window.FarmEngine.buyLand(currentGameState, action.acres, window.FarmEngine.landUnitPrice(currentGameState));
+    else if (action.type === 'farm-rent') result = window.FarmEngine.rent(currentGameState, action.acres, action.years);
+    else if (action.type === 'farm-renew') result = window.FarmEngine.renew(currentGameState, action.leaseId, action.years);
+    else if (action.type === 'farm-no-renew') { const lease = currentGameState.farm.leases.find(entry => entry.id === action.leaseId); if (lease) lease.renewalNotified = true; result = { ok: true, message: '租约到期后田地会按期交还，不再扣租金。' }; }
+    else result = { ok: false, message: '农事操作已处理。' };
+    if (result.ok && currentEvent?.id?.startsWith('farm-renewal:') && action.type === 'farm-buy') {
+      const lease = currentGameState.farm.leases.find(entry => entry.id === currentEvent.id.slice('farm-renewal:'.length));
+      if (lease) lease.renewalNotified = true;
+    }
+    if (result.ok && action.leaseId) clearNotifications('asset', action.leaseId);
+    return [result.message];
+  }
   if (action.type.startsWith("career-")) return window.CareerEngine.applyAction(currentGameState, action);
   if (action.type === "research-resolve") return window.ResearchEngine.resolve(currentGameState, action);
   if (action.type === "general-investigate-partnership") {
@@ -2447,6 +2546,14 @@ function resolveEventOption(option) {
     debugStage("本局主线已选择", { mainline: selected.id });
     prepareYearStartQueue();
   }
+  const farmingChoice = option.focus === 'farming' || option.tendency === 'farming' || option.id === 'farming';
+  if (farmingChoice) {
+    const farm = window.FarmEngine.migrate(currentGameState);
+    farm.everFarming = true;
+    const noLand = currentGameState.age <= 23 ? window.FarmEngine.noLandEvent(currentGameState) : null;
+    if (noLand) currentGameState.eventSchedule.stageQueue.unshift(noLand);
+    if (currentGameState.economy.market.active && window.FarmEngine.owned(currentGameState) === 0) injectRewardMarketOffer('field-offer');
+  }
   eventOptions.hidden = true;
   eventResult.hidden = false;
   window.NotificationEngine.clear(currentGameState, n => n.type === "life" && n.objectId === currentEvent.id);
@@ -2587,6 +2694,30 @@ function renderEvent({ focus = true } = {}) {
     }, { once: true });
     eventOptions.append(button);
   });
+  if (currentEvent.id?.startsWith('farm-no-land:') && !currentGameState.farm.adLandClaimed
+      && platformService.getStatus().activePlatform !== 'web' && typeof platformService.showRewardedAd === 'function') {
+    const event = currentEvent, game = currentGameState;
+    platformService.AdService?.isRewardedAdAvailable().then(available => {
+      if (!available || currentEvent !== event || !eventResult.hidden || game.farm.adLandClaimed) return;
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'event-option';
+      button.textContent = '📺 完整观看广告，获得第一亩基础田';
+      button.addEventListener('click', async () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          const result = await platformService.showRewardedAd('starter_field', async ({ rewardId }) => {
+            const granted = window.FarmEngine.grantAdLand(game, rewardId);
+            if (!granted.ok) throw new Error(granted.message);
+            await platformService.scheduleAutoSave(game, 'starter_field_ad');
+          });
+          if (result?.rewarded && currentGameState === game && currentEvent === event)
+            resolveEventOption({ id: 'farm-ad-land', label: '领取第一亩基础田', result: '基础田契已记入家业，可以开始播种。', effects: {} });
+          else button.disabled = false;
+        } catch { button.disabled = false; }
+      }, { once: false });
+      eventOptions.append(button);
+    }).catch(() => {});
+  }
   if (currentEvent.rewardedAid === "emergency_money" && typeof platformService.showRewardedAd === "function") {
     const event = currentEvent;
     const year = Math.floor(currentGameState.economy.calendar.monthsElapsed / 12);
@@ -2637,6 +2768,8 @@ function renderEvent({ focus = true } = {}) {
 
 function prepareYearStartQueue() {
   const queue = [];
+  const farmRenewal=window.FarmEngine?.renewalEvent(currentGameState);
+  if (farmRenewal && queue.length < 2) queue.push(farmRenewal);
   const projectDecision=window.LongProjectEngine?.nextDecisionEvent(currentGameState);
   if(projectDecision)queue.push(projectDecision);
   const disease = buildPendingDiseaseEvent();
@@ -2697,6 +2830,8 @@ function prepareMidyearQueue() {
 
 function prepareYearEndQueue() {
   const queue = [];
+  const farmRenewal=window.FarmEngine?.renewalEvent(currentGameState);
+  if (farmRenewal) queue.push(farmRenewal);
   const careerFollowUp = window.CareerEngine?.trialEvent(currentGameState) ?? window.CareerEngine?.referralEvent(currentGameState);
   if (careerFollowUp) queue.push(careerFollowUp);
   const projectDecision=window.LongProjectEngine?.nextDecisionEvent(currentGameState);
@@ -3293,7 +3428,7 @@ function renderPrimaryToolPage(panel) {
   } else if (panel === "assets") {
     appendAssetOverview(lifePageContent);
     const offers=economyEngine.availableMarketOffers(currentGameState,economyConfig);
-    if(offers.length) { const card = primaryPageCard(`市集开放 · ${offers.length}项`,offers.slice(0,3).map(offer=>`${offer.name} · ${formatWen(economyEngine.offerQuote(currentGameState,offer,economyConfig))}`),"去市集",()=>showMarketDrawer()); if (window.NotificationEngine.active(currentGameState, "market").length) card.append(notificationBadge(1)); lifePageContent.append(card); }
+    if(offers.length || (currentGameState.economy.market.active && window.FarmEngine.marketActivity(currentGameState))) { const card = primaryPageCard(`市集开放 · ${offers.length + window.FarmEngine.marketActivity(currentGameState)}项`,offers.slice(0,3).map(offer=>`${offer.name} · ${formatWen(economyEngine.offerQuote(currentGameState,offer,economyConfig))}`),"去市集",()=>showMarketDrawer()); if (window.NotificationEngine.active(currentGameState, "market").length) card.append(notificationBadge(1)); lifePageContent.append(card); }
   } else if (panel === "relations") {
     const people=socialEngine.knownPeople(currentGameState);
     lifePageContent.append(primaryPageCard(`已认识 ${people.length} 人`,people.slice(0,6).map(({person,relation})=>`${person.name} · ${person.occupation??'旧识'} · ${relation.relationStage}`),"查看人物关系与家族树",()=>showRelationsDrawer()));
@@ -3498,8 +3633,54 @@ function showMarketDrawer(onExit=null){
       showDrawerFeedback(result.message,itemDialogContent,'success');
     });
     button.disabled=!market.active||stock<=0||offer.expiresAt<=elapsed;
+    if (offer.catalogId === 'field-offer') {
+      const estimate = document.createElement('small');
+      const update = () => { const acres = Number(quantity.value) || 0; estimate.textContent = `每亩${formatWen(unit)} · 购买${acres}亩 · 总价${formatWen(unit * acres)} · 购后自有${window.FarmEngine.owned(currentGameState) + acres}亩`; };
+      quantity.addEventListener('input', update); update(); row.append(estimate);
+    }
     row.append(quantity,button);itemDialogContent.append(row);
   });
+  const prices = window.FarmEngine.ensureMarketPrices(currentGameState);
+  if (prices) {
+    const seedSection = document.createElement('section'); seedSection.className = 'drawer-section';
+    const heading = document.createElement('h3'); heading.textContent = '购买种子'; seedSection.append(heading);
+    for (const [id, crop] of Object.entries(window.FarmEngine.crops)) {
+      if (currentGameState.age < crop.minAge || !(prices.seedStock?.[id] > 0)) continue;
+      const row = document.createElement('div'); row.className = 'market-offer';
+      const label = document.createElement('p'); label.textContent = `${crop.icon} ${crop.name}种子 · ${formatWen(prices.seeds[id])}/份 · 剩余${prices.seedStock[id]}份 · ${crop.months}个月成熟 · 适播${crop.seasons.join('、')}月 · 预计每亩${Math.round(crop.yield * .85)}—${Math.round(crop.yield * 1.3)}份`;
+      const amount = document.createElement('input'); amount.type = 'number'; amount.min = '1'; amount.max = String(prices.seedStock[id]); amount.value = '1'; amount.setAttribute('aria-label', `${crop.name}种子购买数量`);
+      const total = document.createElement('small'); const update = () => { total.textContent = `预计总价 ${formatWen(prices.seeds[id] * (Number(amount.value) || 0))}`; }; amount.addEventListener('input', update); update();
+      const buy = makeItemDialogButton('购买种子', () => {
+        if (buy.disabled) return; buy.disabled = true;
+        const result = window.FarmEngine.buySeeds(currentGameState, id, Number(amount.value));
+        if (result.ok) { clearNotifications('market', 'market'); platformService.scheduleAutoSave(currentGameState, 'farm_buy_seeds'); renderEventStats(); showMarketDrawer(); }
+        else buy.disabled = false;
+        showDrawerFeedback(result.message, result.ok ? itemDialogContent : row, result.ok ? 'success' : 'error');
+      });
+      row.append(label, amount, total, buy); seedSection.append(row);
+    }
+    itemDialogContent.append(seedSection);
+    const harvest = window.FarmEngine.migrate(currentGameState).harvestInventory;
+    const sellSection = document.createElement('section'); sellSection.className = 'drawer-section';
+    const sellTitle = document.createElement('h3'); sellTitle.textContent = '出售收成'; sellSection.append(sellTitle);
+    for (const [id, stock] of Object.entries(harvest)) {
+      if (!stock.quantity) continue;
+      const crop = window.FarmEngine.crops[id], unit = prices.produce[id];
+      const row = document.createElement('div'); row.className = 'market-offer';
+      const label = document.createElement('p'); label.textContent = `${crop.icon} ${crop.name} · 可售${stock.quantity}份 · 单价${formatWen(unit)}`;
+      const amount = document.createElement('input'); amount.type = 'number'; amount.min = '1'; amount.max = String(stock.quantity); amount.value = '1'; amount.setAttribute('aria-label', `${crop.name}出售数量`);
+      const total = document.createElement('small'); const update = () => { total.textContent = `预计收入 ${formatWen(unit * (Number(amount.value) || 0))}`; }; amount.addEventListener('input', update); update();
+      const sell = makeItemDialogButton('出售', () => {
+        if (sell.disabled) return; sell.disabled = true;
+        const result = window.FarmEngine.sellCrop(currentGameState, id, Number(amount.value));
+        if (result.ok) { clearNotifications('market', 'market'); platformService.scheduleAutoSave(currentGameState, 'farm_sell_crop'); renderEventStats(); showMarketDrawer(); }
+        else sell.disabled = false;
+        showDrawerFeedback(result.message, result.ok ? itemDialogContent : row, result.ok ? 'success' : 'error');
+      });
+      row.append(label, amount, total, sell); sellSection.append(row);
+    }
+    if (sellSection.childElementCount > 1) itemDialogContent.append(sellSection);
+  }
   itemDialogContent.append(makeItemDialogButton('逛完离开',()=>{ clearNotifications('market', 'market'); market.active=false; market.offers=[]; renderEventStats(); platformService.scheduleAutoSave(currentGameState, "market_leave"); itemDialog.close(); },'secondary-button'));
 }
 itemDialog.addEventListener('close',()=>{const exit=marketExitCallback;marketExitCallback=null;if(exit)exit();});

@@ -50,7 +50,7 @@
     a.additionalMaintenance??=a.flags.includes('has-helper')?180:0;
     a.acquisitionCost=wen(a.acquisitionCost??a.purchasePrice??0);a.totalInvestedWen??=a.acquisitionCost;
     a.costVerified??=a.history.some(h=>Number.isSafeInteger(h.costWen)&&h.costWen>0);
-    a.quantity=1;return a;
+    a.quantity=a.type==='field'?Math.max(1,Math.floor(Number(a.quantity)||1)):1;return a;
   }
   function migrate(s){
     if(!s.economy||!s.assets)return s;
@@ -93,7 +93,7 @@
       m.baseMonthlyExpense=fee;m.monthlyExpense=fee;
     }
     for(const a of Object.values(s.assets??{})){
-      const t=template(a);if(t)a.maintenance=t.maintenance+(a.additionalMaintenance??0);
+      const t=template(a);if(t)a.maintenance=t.maintenance*(a.type==='field'?Math.max(1,a.quantity??1):1)+(a.additionalMaintenance??0);
       if(a.type==='house'){
         const info=houseInfo(s);a.baseIncome=0;a.maintenance=info.maintenance;
         a.name=s.flags?.['ancestral-home-redeemed']?`赎回的祖宅 · ${info.name}`:info.name;
@@ -101,7 +101,7 @@
       }
     }
   }
-  function syncLand(s){s.land=Object.values(s.assets??{}).filter(a=>a.type==='field').length;}
+  function syncLand(s){s.land=Object.values(s.assets??{}).filter(a=>a.type==='field'&&(a.ownership??'owned')==='owned').reduce((total,a)=>total+Math.max(1,a.quantity??1),0);}
   function count(s,type){return Object.values(s.assets).filter(a=>a.type===type&&owned(a)).length;}
   function quote(s,templateId,baseCost,partnership=false,lease=false){
     const t=window.ECONOMY_CONFIG.assets[templateId];if(!t)return null;

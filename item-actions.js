@@ -41,7 +41,13 @@
     const definition = definitionFor(item);
     const owned = state.items[definition.id];
     const nextQuantity = Math.min(definition.maxQuantity ?? 99, (owned?.quantity ?? 0) + quantity);
-    state.items[definition.id] = { ...definition, ...owned, quantity: nextQuantity, acquiredYear: owned?.acquiredYear ?? state.demoYear };
+    const added = nextQuantity - (owned?.quantity ?? 0);
+    const paid = item.paidPurchase === true && Number.isSafeInteger(item.purchasePrice) && item.purchasePrice > 0;
+    const oldUnits = owned?.purchaseUnits ?? 0;
+    const oldCost = owned?.purchaseCostTotalWen ?? 0;
+    state.items[definition.id] = { ...definition, ...owned, quantity: nextQuantity, acquiredYear: owned?.acquiredYear ?? state.demoYear,
+      purchaseUnits: oldUnits + (paid ? added : 0), purchaseCostTotalWen: oldCost + (paid ? added * item.purchasePrice : 0),
+      averagePurchaseWen: oldUnits + (paid ? added : 0) ? Math.round((oldCost + (paid ? added * item.purchasePrice : 0)) / (oldUnits + (paid ? added : 0))) : null };
     return state.items[definition.id];
   }
 
@@ -101,7 +107,7 @@
       return { ok: true, message: `你仔细读完${item.name}，记下了几处真正有用的内容。才学小幅提升。` };
     }
     if (item.category === "seed") {
-      if (state.land <= 0) return { ok: false, message: "家中没有可播种的田地，暂时无法使用种子。" };
+      if ((window.FarmEngine?.owned(state) ?? state.land) + (window.FarmEngine?.leased(state) ?? 0) <= 0) return { ok: false, message: "家中没有可播种的田地，暂时无法使用种子。" };
       changeQuantity(state, item, -1);
       state.flags["seeded-next-harvest"] = true;
       if (item.id === "special-crop-seeds") state.flags["special-crop-planted"] = true;
@@ -109,7 +115,7 @@
       return { ok: true, message: `你把${item.name}投入田地，下一次田地产出将获得加成。`, important: item.unique };
     }
     if (item.category === "tool") {
-      if (state.land <= 0) return { ok: false, message: "家中没有田地，农具暂时无处投入。" };
+      if ((window.FarmEngine?.owned(state) ?? state.land) + (window.FarmEngine?.leased(state) ?? 0) <= 0) return { ok: false, message: "家中没有田地，农具暂时无处投入。" };
       if (state.flags["farm-tools-equipped"]) return { ok: false, message: "家中已经有一套农具投入使用。" };
       state.flags["farm-tools-equipped"] = true;
       window.FamilyLife?.noteTendency(state, "farming");
@@ -133,13 +139,19 @@
 
   function calculateSellPrice(state, itemOrId) {
     const item = definitionFor(itemOrId);
-    const purchasePrice = item.purchasePrice ?? 0;
-    const base = item.baseSellPrice || Math.round(purchasePrice * 0.58);
-    const commerceModifier = 1 + Math.max(-0.05, Math.min(0.14, ((state.commerce ?? 50) - 50) * 0.0035));
-    const marketModifier = state.economy?.market?.active ? 1.04 : 1;
-    const raw = Math.round(base * commerceModifier * marketModifier * rumorSaleModifier(state, item));
-    if (!purchasePrice) return Math.max(0, raw);
-    return Math.max(Math.round(purchasePrice * 0.5), Math.min(Math.round(purchasePrice * 0.8), raw));
+    const base = item.baseSellPrice || Math.round((item.purchasePrice ?? 0) * 0.58);
+    const commerceModifier = 1 + Math.max(-0.05, Math.min(0.18, ((state.commerce ?? 50) - 50) * 0.0035));
+    const market = state.economy?.market;
+    const quote = () => Math.max(1, Math.round(base * commerceModifier * rumorSaleModifier(state, item) * (market?.active ? 0.9 : 1)));
+    if (!market?.active) return quote();
+    market.marketPriceSnapshot ??= { visit: market.triggeredCount, items: {} };
+    if (market.marketPriceSnapshot.visit !== market.triggeredCount) market.marketPriceSnapshot = { visit: market.triggeredCount, items: {} };
+    if (market.marketPriceSnapshot.items[item.id] == null) {
+      const buyOffer = market.offers.find(offer => offer.item?.id === item.id);
+      const buyPrice = buyOffer ? window.EconomyEngine.offerQuote(state, buyOffer, window.ECONOMY_CONFIG) : Infinity;
+      market.marketPriceSnapshot.items[item.id] = Math.min(quote(), buyPrice);
+    }
+    return market.marketPriceSnapshot.items[item.id];
   }
 
   function sellItem(state, itemId, quantity = 1) {
@@ -149,6 +161,13 @@
     const amount = quantity;
     if (!item.sellable || amount <= 0) return { ok: false, message: "这件物品不能出售。" };
     const unitPrice = calculateSellPrice(state, item);
+    const owned = state.items[itemId];
+    if (owned?.purchaseUnits) {
+      const units = Math.min(amount, owned.purchaseUnits);
+      const consumed = Math.round((owned.purchaseCostTotalWen ?? 0) * units / owned.purchaseUnits);
+      owned.purchaseUnits -= units; owned.purchaseCostTotalWen -= consumed;
+      owned.averagePurchaseWen = owned.purchaseUnits ? Math.round(owned.purchaseCostTotalWen / owned.purchaseUnits) : null;
+    }
     changeQuantity(state, item, -amount);
     state.moneyWen += unitPrice * amount;
     window.EconomyEngine.syncMoney(state);

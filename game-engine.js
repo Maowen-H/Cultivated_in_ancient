@@ -267,7 +267,7 @@
 
   function migrateState(state) {
     if (!state || typeof state !== "object") return state;
-    state.stateVersion = 4;
+    state.stateVersion = 5;
     state.saveVersion = Math.max(2, Number(state.saveVersion) || 0);
     state.farming = Number.isFinite(state.farming) ? state.farming : 0;
     state.baseAbilities = { farming: state.baseAbilities?.farming ?? Math.min(8, Math.max(3, state.farming || 3)), ...(state.baseAbilities ?? {}) };
@@ -303,7 +303,7 @@
       market.presentedVisit ??= 0;
       const elapsed = state.economy.calendar?.monthsElapsed ?? 0;
       market.offers = market.offers.filter(offer => (offer.stock ?? 1) > 0 && offer.expiresAt > elapsed);
-      market.active = market.offers.length > 0;
+      market.active = market.offers.length > 0 || Boolean(market.active && market.activeUntil > elapsed);
       if (!market.active) market.offers = [];
       if (market.lastOpenedYear == null && market.active) market.lastOpenedYear = Math.floor(elapsed / 12);
     }
@@ -316,6 +316,8 @@
       }
     }
     window.LongProjectEngine?.migrate(state);
+    window.FarmEngine?.migrate(state);
+    if (state.economy?.market?.active && !state.economy.market.offers.length && !window.FarmEngine?.marketActivity(state)) state.economy.market.active = false;
     window.NotificationEngine?.migrate(state);
     state.reputationHistory = Array.isArray(state.reputationHistory) ? state.reputationHistory : [];
     state.careerOpportunityDue ??= null;

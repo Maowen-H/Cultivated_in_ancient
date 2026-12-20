@@ -2022,3 +2022,16 @@ h1, h2, h3 { color: var(--ink); letter-spacing: .025em; }
 .year-transition strong { font-size: clamp(1.45rem, 6vw, 2rem); }
 .year-transition span { max-width: 30rem; line-height: 1.6; }
 .scene-notice { position: relative; }
+
+.farm-plots { display: grid; gap: 10px; margin: 12px 0; }
+.farm-plots h3 { margin: 0 0 2px; color: var(--ink); }
+.farm-plot { display: grid; gap: 6px; padding: 14px; min-height: 82px; border: 2px solid #8d694b; border-radius: 17px; background: #efe3c4; box-shadow: 2px 3px 0 #c8ad80; }
+.farm-plot strong { font-size: 1rem; }
+.farm-plot small { line-height: 1.5; }
+.farm-plot--idle { background: #e8d9b6; }
+.farm-plot--sown { background: #cbb38d; }
+.farm-plot--seedling { background: #dce5aa; }
+.farm-plot--growing { background: #afd18b; }
+.farm-plot--mature { background: #efcf79; border-color: #a5643f; }
+.farm-plot button, .market-offer button { min-height: 44px; touch-action: manipulation; }
+.market-offer input, .drawer-section input, .drawer-section select { min-height: 44px; max-width: 7rem; }
