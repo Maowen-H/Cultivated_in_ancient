@@ -48,6 +48,8 @@
     }
     if (event.requiredFamilyState && !window.EstablishmentEngine?.familyStateMatches(state, event.requiredFamilyState)) return false;
     if(event.id==="est-old-friend-cooperation" && !window.SocialEngine?.knownPeople(state)?.some(({person,relation})=>person.id!==state.spouseId&&!["陌生","对手","仇怨"].includes(relation.relationStage)))return false;
+    if (event.id === "general-personal-loan" && !window.SocialEngine?.knownPeople(state)?.length) return false;
+    if (event.id === "wealth-friend-return" && !window.SocialEngine?.knownPeople(state)?.some(({ relation }) => (relation.memories ?? []).some(memory => /帮助|帮忙|照应|相助/.test(memory.text ?? "")))) return false;
     if (event.actorScope && !window.FamilyLife?.eligibleActors(state, event).length) return false;
     if (event.id?.startsWith("est-spouse-") || event.id === "est-anniversary") {
       const spouseEventsThisYear = (state.eventSchedule?.history ?? []).filter((entry) => entry.age === state.age && (entry.eventId?.startsWith("est-spouse-") || entry.eventId === "est-anniversary")).length;
@@ -220,9 +222,19 @@
       prepared.personProfileId=friend.person.id;
       prepared.schedulerMeta.participant=friend.person.name;
       prepared.schedulerMeta.participantId=friend.person.id;
-      prepared.description=`${friend.person.name}（${friend.person.occupation??"旧识"}）带来一桩合作。${prepared.description}`;
+      const memory = friend.relation.memories?.[0]?.text;
+      prepared.description=`${friend.person.name}（${friend.person.occupation??"乡里熟人"}）带来一桩合作。${memory ? `你还记得此前${memory}。` : "你们此前有过往来。"}这次想先从一笔小单试起。`;
       prepared.options=prepared.options.map(choice=>({...choice,result:choice.result.replaceAll("你们",`你与${friend.person.name}`),
         specialAction:choice.id==="friend-coop"?{type:"social-relation",personId:friend.person.id,delta:1,memory:`你与${friend.person.name}曾小规模合作`}:choice.id==="friend-talk"?{type:"social-relation",personId:friend.person.id,delta:1,memory:`你与${friend.person.name}叙旧并问清近况`}:choice.specialAction}));
+    }
+    if (event.id === "wealth-friend-return") {
+      const helped = window.SocialEngine?.knownPeople(state)?.find(({ relation }) => (relation.memories ?? []).some(memory => /帮助|帮忙|照应|相助/.test(memory.text ?? "")));
+      if (!helped) return null;
+      prepared.personProfileId = helped.person.id;
+      prepared.schedulerMeta.participant = helped.person.name;
+      prepared.schedulerMeta.participantId = helped.person.id;
+      const memory = helped.relation.memories.find(item => /帮助|帮忙|照应|相助/.test(item.text ?? ""));
+      prepared.description = `${helped.person.name}还记得${memory.text}。这次特意来告诉你一桩能做的买卖。`;
     }
     return event.actorScope ? window.FamilyLife.attachActors(state, prepared) : prepared;
   }

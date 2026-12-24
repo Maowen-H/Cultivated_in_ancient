@@ -281,7 +281,7 @@
     state.childhoodPotential = state.childhoodPotential ?? null;
     state.annualGoal = state.annualGoal ?? null;
     state.annualGoalHistory = state.annualGoalHistory ?? [];
-    state.currentLifeStage = state.currentLifeStage ?? window.LifeStage?.getLifeStage(state.age) ?? (state.age <= 21 ? "youth" : "establishment");
+    state.currentLifeStage = window.LifeStage?.getLifeStage(state.age) ?? state.currentLifeStage ?? (state.age <= 21 ? "youth" : "establishment");
     state.secondStageGoal = state.secondStageGoal ?? null;
     state.spouseId = state.spouseId ?? null;
     state.childIds = Array.isArray(state.childIds) ? state.childIds : [];
@@ -318,7 +318,10 @@
     window.LongProjectEngine?.migrate(state);
     window.FarmEngine?.migrate(state);
     window.FocusEngine?.migrate(state);
-    if (state.activeEvent && !state.activeEventResolved && state.eventSchedule?.stageState === 'year_start_focus' && state.activeEvent.id?.startsWith('annual-focus-')) state.activeEvent = window.FocusEngine.choiceEvent(state);
+    if (state.activeEvent && !state.activeEventResolved && state.eventSchedule?.stageState === 'year_start_focus' && state.activeEvent.id?.startsWith('annual-focus-')) {
+      if (window.LifeStage?.developmentPolicy(state.age).directionMode === 'annual-choice') state.activeEvent = window.FocusEngine.choiceEvent(state);
+      else state.activeEvent = null;
+    }
     if (state.activeEvent && !state.activeEventResolved && state.activeEvent.id?.startsWith('farm-no-land:')) state.activeEvent = window.FarmEngine.noLandEvent(state, true) ?? state.activeEvent;
     if (state.activeEvent && !state.activeEventResolved && state.activeEvent.id?.startsWith('farm-renewal:')) state.activeEvent = window.FarmEngine.renewalEvent(state, state.activeEvent.id.slice('farm-renewal:'.length)) ?? state.activeEvent;
     if (Array.isArray(state.eventSchedule?.stageQueue)) state.eventSchedule.stageQueue = state.eventSchedule.stageQueue.map(event => {

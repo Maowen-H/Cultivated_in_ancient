@@ -29,6 +29,21 @@
   const leased = s => activeLeases(s).reduce((total, l) => total + l.acres, 0) + Object.values(s.assets ?? {}).filter(a => a.type === 'field' && a.ownership === 'lease').reduce((total, a) => total + Math.max(1, a.quantity ?? 1), 0);
   const planted = s => migrate(s).batches.filter(b => !b.harvested && b.stage !== 'mature').reduce((total, b) => total + b.acres, 0);
   const available = s => Math.max(0, owned(s) + leased(s) - planted(s) - migrate(s).batches.filter(b => !b.harvested && b.stage === 'mature').reduce((total, b) => total + b.acres, 0));
+  function statusSummary(s) {
+    if (owned(s) + leased(s) <= 0) return null;
+    const farm = migrate(s), active = farm.batches.filter(batch => !batch.harvested);
+    const extra = active.length > 1 ? ` · 共${active.length}批` : '';
+    const anomaly = [s.activeEvent, ...(s.eventSchedule?.stageQueue ?? [])].find(event => event?.id === 'general-farm-anomaly' && (event !== s.activeEvent || !s.activeEventResolved));
+    if (anomaly) return { kind: 'anomaly', label: `田间出现${({ pests: '虫害', 'dry-soil': '缺水', 'strong-crop': '异株' })[anomaly.schedulerMeta?.variantId] ?? '异状'}${extra}`, targetId: null };
+    const lease = activeLeases(s).filter(entry => entry.endMonth - month(s) <= 6).sort((a, b) => a.endMonth - b.endMonth)[0];
+    if (lease) return { kind: 'lease', label: `租田即将到期 · 余${lease.endMonth - month(s)}个月${extra}`, targetId: lease.id };
+    const mature = active.filter(batch => stage(batch, month(s)) === 'mature').sort((a, b) => a.matureMonth - b.matureMonth)[0];
+    if (mature) return { kind: 'mature', label: `${crops[mature.cropId]?.name ?? '作物'}可以收获${extra}`, targetId: mature.id };
+    const growing = active.sort((a, b) => a.matureMonth - b.matureMonth)[0];
+    if (growing) return { kind: 'growing', label: `${crops[growing.cropId]?.name ?? '作物'} · 还有${Math.max(1, growing.matureMonth - month(s))}个月${extra}`, targetId: growing.id };
+    const idle = available(s);
+    return idle > 0 ? { kind: 'idle', label: `空闲${idle}亩`, targetId: null } : null;
+  }
   function ledger(s, label, amount, lines = [{ label, amount }]) {
     window.EconomyEngine.recordLedger(s, { type: 'farm', year: s.demoYear, month: s.economy.calendar.month, absoluteMonth: month(s), label, lines, income: Math.max(0, amount), expense: Math.max(0, -amount), net: amount });
   }
@@ -285,5 +300,5 @@
       { id: 'farm-wait', label: '暂时放弃并重选方向', result: '你没有付钱，也没有取得田地，可以重新决定今年的方向。', effects: {}, specialAction: { type: 'focus-reselect' } },
     ] };
   }
-  window.FarmEngine = { crops, migrate, owned, leased, activeLeases, planted, available, buyLand, grantAdLand, rent, rentQuote, renew, stage, sow, advanceMonth, harvest, harvestEncounter, settleHarvest, ensureMarketPrices, landUnitPrice, landPurchaseQuote, marketActivity, buySeeds, grantSeeds, sellCrop, renewalEvent, noLandEvent };
+  window.FarmEngine = { crops, migrate, owned, leased, activeLeases, planted, available, statusSummary, buyLand, grantAdLand, rent, rentQuote, renew, stage, sow, advanceMonth, harvest, harvestEncounter, settleHarvest, ensureMarketPrices, landUnitPrice, landPurchaseQuote, marketActivity, buySeeds, grantSeeds, sellCrop, renewalEvent, noLandEvent };
 })();

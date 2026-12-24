@@ -1838,7 +1838,7 @@ h1, h2, h3 { color: var(--ink); letter-spacing: .025em; }
 .statusbar-secondary span:last-child { margin-left: 0; }
 .statusbar-secondary #status-net { margin-left: auto; min-height: 26px; border-color: #b59d78; background: #f8ebcf; }
 .statusbar-abilities { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px 7px; }
-.status-ability { display: grid; grid-template-columns: auto minmax(10px, 1fr) auto; align-items: center; gap: 3px; min-width: 0; color: var(--ink); font-size: .7rem; white-space: nowrap; }
+.status-ability { position: relative; display: grid; grid-template-columns: auto minmax(10px, 1fr) auto; align-items: center; gap: 3px; min-width: 0; color: var(--ink); font-size: .7rem; white-space: nowrap; }
 .status-ability-name { overflow: hidden; text-overflow: ellipsis; }
 .status-ability strong { font-size: .67rem; font-weight: 700; }
 .status-ability-track { height: 8px; min-width: 0; overflow: hidden; border: 1.5px solid var(--outline); border-radius: 999px; background: #fff8e8; }
@@ -1847,6 +1847,14 @@ h1, h2, h3 { color: var(--ink); letter-spacing: .025em; }
 .status-ability[data-ability="charm"] i { background: var(--blue); }
 .status-ability[data-ability="diligence"] i { background: #d7a47e; }
 .status-ability--changed { animation: ability-flash 1.5s ease; }
+.status-ability-delta { position: absolute; z-index: 4; right: 0; bottom: 100%; padding: 1px 5px; border: 1px solid var(--outline); border-radius: 8px; background: var(--paper-light); font-size: .68rem; font-weight: 800; pointer-events: none; animation: feedback-rise 1.4s ease-out forwards; }
+.status-ability-delta.is-positive { color: #50704d; }
+.status-ability-delta.is-negative { color: #a64c42; }
+.recent-changes--pulse, .drawer-feedback--success { animation: notice-arrive .4s ease-out; }
+.feedback-value--pulse { position: relative; animation: ability-flash 1.5s ease; }
+.feedback-value--pulse::after { position: absolute; right: 0; bottom: 100%; padding: 1px 5px; border: 1px solid var(--outline); border-radius: 8px; background: var(--paper-light); color: #8e4d37; font-size: .7rem; font-weight: 800; content: attr(data-delta); pointer-events: none; animation: feedback-rise 1.4s ease-out forwards; }
+@keyframes feedback-rise { 0% { opacity: 0; transform: translateY(5px); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(-9px); } }
+@media (prefers-reduced-motion: reduce) { .status-ability-delta, .feedback-value--pulse::after, .recent-changes--pulse, .drawer-feedback--success { animation: none; } }
 @keyframes ability-flash { 0%,100% { background: transparent; } 35% { background: #ffe1a0; } }
 
 .life-dashboard { padding: 10px 12px 24px; }
@@ -1870,6 +1878,10 @@ h1, h2, h3 { color: var(--ink); letter-spacing: .025em; }
 .scene-tree::before { content: ""; position: absolute; left: -34px; top: -25px; width: 78px; height: 65px; border: 3px solid #647457; border-radius: 48% 52% 45% 55%; background: #a7ba8b; }
 .scene-topline { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 9px; }
 .scene-topline > span, .scene-notice { padding: 5px 11px; border: 2px solid var(--outline); border-radius: 999px; background: var(--paper-light); color: var(--ink); font-size: .79rem; font-weight: 700; white-space: nowrap; }
+.scene-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; max-width: 72%; }
+.scene-farm-status { min-height: 35px; max-width: 100%; padding: 5px 10px; border: 2px solid var(--outline); border-radius: 999px; background: #f5e6ae; color: var(--ink); font-size: .76rem; font-weight: 700; line-height: 1.2; text-align: left; cursor: pointer; touch-action: manipulation; }
+.scene-farm-status[data-kind="anomaly"], .scene-farm-status[data-kind="mature"] { background: #f5c6aa; }
+.scene-farm-status:not([hidden]) { animation: notice-arrive .45s ease-out; }
 .scene-notice { min-height: 44px; cursor: pointer; background: #ffe0aa; }
 .scene-cast { position: absolute; z-index: 2; right: 10%; bottom: 6px; display: flex; align-items: end; gap: 8px; }
 .scene-person { display: grid; justify-items: center; gap: 2px; color: var(--ink); font-size: .7rem; font-weight: 700; text-shadow: 0 1px var(--paper-light); }

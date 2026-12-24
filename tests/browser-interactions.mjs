@@ -58,12 +58,13 @@ results.push(await run('行囊播种与田产收获', async tab => {
   await click(tab, '#item-dialog-content button', '去播种');
   await click(tab, '#item-dialog-content button', '确认播种');
   assert.equal(await tab.evaluate('currentGameState.farm.batches.length'), 1);
-  await tab.evaluate('currentGameState = SaveSchema.migrateSave(JSON.parse(JSON.stringify(SaveSchema.createSave(currentGameState,{platform:"web"}))),{platform:"web"}).gameState; showFarmlandDrawer(); true');
+  await tab.evaluate('currentGameState = SaveSchema.migrateSave(JSON.parse(JSON.stringify(SaveSchema.createSave(currentGameState,{platform:"web"}))),{platform:"web"}).gameState; renderEventStats(); showFarmlandDrawer(); true');
   assert.equal(await tab.evaluate('currentGameState.farm.batches.length'), 1);
   await tab.evaluate('currentGameState.economy.calendar.monthsElapsed += 2; FarmEngine.advanceMonth(currentGameState); showFarmlandDrawer(); true');
   await click(tab, '#item-dialog-content button', '收获这批作物');
   if (!(await tab.evaluate('currentGameState.farm.batches[0].harvested'))) await click(tab, '#item-dialog-content button', '照常收割');
   assert.equal(await tab.evaluate('currentGameState.farm.batches[0].harvested'), true);
+  assert.equal(await tab.evaluate('statusAbilities.querySelector("[data-ability=farming] .status-ability-delta")?.textContent'), '+1');
   assert.equal(await tab.evaluate('FarmEngine.settleHarvest(currentGameState,currentGameState.farm.batches[0].id).ok'), false);
 }, 51003));
 results.push(await run('事件结算后切换页面再继续', async tab => {

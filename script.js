@@ -64,6 +64,7 @@ const settingsButton = document.querySelector("#settings-button");
 const sceneStage = document.querySelector("#scene-stage");
 const sceneName = document.querySelector("#scene-name");
 const sceneNotice = document.querySelector("#scene-notice");
+const sceneFarmStatus = document.querySelector("#scene-farm-status");
 const sceneCast = document.querySelector("#scene-cast");
 const sceneSpecialArt = document.querySelector("#scene-special-art");
 const eventImportantArt = document.querySelector("#event-important-art");
@@ -702,7 +703,22 @@ function renderChildhoodSummary() {
   childhoodSummary.innerHTML = `<strong>${meta.icon} 最突出：${meta.label} ${currentGameState[strongest]} · ${stage.label}</strong><small>${keys ? `关键经历：${keys}。` : ""}${comments[strongest]}</small>`;
 }
 
-function renderStatusAbilities(changed = []) {
+let lastRenderedState = null;
+let lastRenderedAbilities = {};
+let lastRenderedMoneyWen = null;
+let lastRenderedReputation = null;
+let statusFlashSequence = 0;
+function flashStatusValue(field, delta) {
+  if (!delta) return;
+  const token = String(++statusFlashSequence);
+  field.classList.remove("feedback-value--pulse");
+  void field.offsetWidth;
+  field.classList.add("feedback-value--pulse");
+  field.dataset.delta = delta;
+  field.dataset.flashToken = token;
+  window.setTimeout(() => { if (field.dataset.flashToken === token) { field.classList.remove("feedback-value--pulse"); delete field.dataset.delta; delete field.dataset.flashToken; } }, 1500);
+}
+function renderStatusAbilities(changed = {}) {
   const stats = ["intellect", "farming", "commerce", "charm", "diligence"];
   for (const stat of stats) {
     const meta = progressionData.abilityMeta[stat];
@@ -720,12 +736,23 @@ function renderStatusAbilities(changed = []) {
     entry.querySelector("i").style.width = `${value}%`;
     entry.querySelector("strong").textContent = String(value);
     entry.setAttribute("aria-label", `${meta.label} ${value}/100`);
-    if (changed.includes(stat)) {
+    const delta = Array.isArray(changed) ? (changed.includes(stat) ? value - (lastRenderedAbilities[stat] ?? value) : null)
+      : changed[stat] ?? (lastRenderedAbilities[stat] == null ? null : value - lastRenderedAbilities[stat]);
+    if (delta !== null && delta !== undefined && (delta !== 0 || Array.isArray(changed))) {
       entry.classList.remove("status-ability--changed");
       void entry.offsetWidth;
       entry.classList.add("status-ability--changed");
+      entry.querySelector(".status-ability-delta")?.remove();
+      if (delta) {
+        const float = document.createElement("span");
+        float.className = `status-ability-delta ${delta > 0 ? "is-positive" : "is-negative"}`;
+        float.textContent = `${delta > 0 ? "+" : ""}${delta}`;
+        entry.append(float);
+        window.setTimeout(() => float.remove(), 1450);
+      }
       window.setTimeout(() => entry.classList.remove("status-ability--changed"), 1600);
     }
+    lastRenderedAbilities[stat] = value;
   }
 }
 
@@ -779,6 +806,16 @@ function updateSceneNotice() {
   if (marketCount && window.NotificationEngine.active(currentGameState, "market").length) sceneNotice.append(notificationBadge(1));
   sceneNotice.onclick = marketCount ? () => showMarketDrawer() : completed ? () => showResidenceDetail() : null;
 }
+function updateFarmSceneStatus() {
+  if (!currentGameState?.economy || eventScreen.hidden) return;
+  const status = window.FarmEngine.statusSummary(currentGameState);
+  sceneFarmStatus.hidden = !status;
+  if (!status) { sceneFarmStatus.onclick = null; return; }
+  sceneFarmStatus.dataset.kind = status.kind;
+  sceneFarmStatus.textContent = status.label;
+  sceneFarmStatus.setAttribute("aria-label", `田产：${status.label}，点击查看`);
+  sceneFarmStatus.onclick = () => showFarmlandDrawer(status.targetId);
+}
 
 function notificationBadge(count) {
   const badge = document.createElement('span');
@@ -815,14 +852,21 @@ function showYearTransition() {
   overlay.replaceChildren();
   const heading = document.createElement('strong'); heading.textContent = `第${state.demoYear}年 · ${state.age}岁`;
   const body = document.createElement('span');
-  body.textContent = `${state.currentLifeStage === 'establishment' ? '立业岁月' : '少年岁月'}${market ? ' · 🏮 今年的市集已经开张' : ''}${children ? ` · ♡ ${children}名孩子可互动` : ''}${pending ? ' · ✉ 有重要事情待处理' : ''}`;
+  body.textContent = `${window.LifeStage.getStageDefinition(state.age).label}${market ? ' · 🏮 今年的市集已经开张' : ''}${children ? ` · ♡ ${children}名孩子可互动` : ''}${pending ? ' · ✉ 有重要事情待处理' : ''}`;
   overlay.append(heading, body); overlay.hidden = false;
   const close = () => { overlay.hidden = true; overlay.onclick = null; };
   overlay.onclick = close;
   window.setTimeout(close, 1300);
 }
 function renderEventStats() {
+  if (lastRenderedState !== currentGameState) {
+    lastRenderedState = currentGameState;
+    lastRenderedAbilities = {};
+    lastRenderedMoneyWen = null;
+    lastRenderedReputation = null;
+  }
   updateNotificationUI();
+  updateFarmSceneStatus();
   Object.entries(eventStatFields).forEach(([stat, field]) => {
     if (field) field.textContent = stat === "money"
       ? `${formatLiang(currentGameState[stat])} 两`
@@ -832,6 +876,16 @@ function renderEventStats() {
   statusName.textContent = currentGameState.name;
   statusRole.textContent = [currentGameState.careerId ? currentGameState.careerIdentity : null, currentGameState.examProgress?.rank].filter(Boolean).join(" · ") || currentGameState.identity;
   statusReputation.textContent = `名望 ${currentGameState.reputation ?? 0}`;
+  if (lastRenderedMoneyWen !== null) {
+    const moneyChange = currentGameState.moneyWen - lastRenderedMoneyWen;
+    if (moneyChange) flashStatusValue(statusMoney, `${moneyChange > 0 ? "+" : "-"}${formatWen(Math.abs(moneyChange))}`);
+  }
+  if (lastRenderedReputation !== null) {
+    const reputationChange = (currentGameState.reputation ?? 0) - lastRenderedReputation;
+    if (reputationChange) flashStatusValue(statusReputation, `${reputationChange > 0 ? "+" : ""}${reputationChange}`);
+  }
+  lastRenderedMoneyWen = currentGameState.moneyWen;
+  lastRenderedReputation = currentGameState.reputation ?? 0;
   avatarSystem.render(statusAvatar, { gender: currentGameState.gender, avatarId: currentGameState.avatarId, age: currentGameState.age, fallbackText: currentGameState.name?.slice(0, 1) ?? "人" });
   avatarSystem.preloadNextStage(currentGameState.gender, currentGameState.avatarId, currentGameState.age);
   renderStatusAbilities();
@@ -1547,7 +1601,8 @@ function showHarvestDrawer(batchId) {
   itemDialogContent.append(makeItemDialogButton('暂不收割', showFarmlandDrawer, 'secondary-button'));
 }
 
-function showFarmlandDrawer() {
+function showFarmlandDrawer(targetId = null) {
+  if (typeof targetId !== "string") targetId = null;
   const state = currentGameState, farm = window.FarmEngine.migrate(state), now = state.economy.calendar.monthsElapsed;
   openToolDrawer('家业详情', '田产与耕种');
   const fields = Object.values(state.assets ?? {}).filter(asset => asset.type === 'field');
@@ -1567,6 +1622,7 @@ function showFarmlandDrawer() {
     batch.stage = window.FarmEngine.stage(batch, now);
     const crop = window.FarmEngine.crops[batch.cropId];
     const plot = document.createElement('article'); plot.className = `farm-plot farm-plot--${batch.stage}`;
+    plot.dataset.batchId = batch.id;
     const stageText = { sown: '已播种', seedling: '幼苗', growing: '生长中', mature: '已成熟 · 可以收获' }[batch.stage];
     const care = batch.careBonus ? ` · 精心照料 · 预计收成+${Math.round(batch.careBonus * 100)}%` : '';
     const focusGain = Number.isInteger(batch.focusYear) && batch.focusYear === batch.plantedYear ? ' · 当年务农照料+8%' : '';
@@ -1575,6 +1631,7 @@ function showFarmlandDrawer() {
     plots.append(plot);
   }
   itemDialogContent.append(plots);
+  if (targetId && targetId.startsWith('crop:')) requestAnimationFrame(() => itemDialogContent.querySelector(`[data-batch-id="${targetId}"]`)?.scrollIntoView({ block: 'nearest' }));
   itemDialogContent.append(makeItemDialogButton('前往行囊选择种子', showInventoryDialog, 'primary-button'));
   itemDialogContent.append(drawerSection('田契与旧账', fields.flatMap(asset => (asset.history ?? []).slice(-2).map(entry => `${asset.name} · 第${entry.month}个月 · ${entry.label} · ${formatWen(entry.costWen ?? asset.acquisitionCost ?? 0)}`)).slice(-8), '暂无田契记录'));
   const directLandUnit = window.FarmEngine.landUnitPrice(state);
@@ -1998,6 +2055,7 @@ function renderLedger() {
   fillList(relationshipList, relations, "尚未结下深刻关系");
 }
 
+let recentFeedbackSequence = 0;
 function renderFeedback(feedback) {
   resultNotices.replaceChildren();
   feedback.notices.forEach((notice) => {
@@ -2036,9 +2094,16 @@ function renderFeedback(feedback) {
     }
     effectList.append(item);
   });
+  const actionNotice = feedback.notices.find(text => /^(关系|人物关系|收获|已购|购入|投资|名望|银钱|领得)/.test(text));
+  if (actionNotice && recent.length < 3) recent.push(actionNotice.slice(0, 36));
   recentChanges.hidden = recent.length === 0;
   recentChanges.textContent = recent.slice(0, 3).join("　");
-  renderStatusAbilities(Object.keys(feedback.statChanges).filter(stat => feedback.statChanges[stat] !== 0));
+  recentChanges.classList.remove("recent-changes--pulse");
+  void recentChanges.offsetWidth;
+  if (recent.length) recentChanges.classList.add("recent-changes--pulse");
+  const feedbackSequence = ++recentFeedbackSequence;
+  window.setTimeout(() => { if (feedbackSequence === recentFeedbackSequence) recentChanges.hidden = true; }, 2200);
+  renderStatusAbilities(feedback.statChanges);
   if ((feedback.statChanges.money ?? 0) > 0) playSoundEffect(coinAudio);
   if ((feedback.statChanges.reputation ?? 0) >= 2) playSoundEffect(reputationAudio);
   if (feedback.important) playSoundEffect(importantAudio);
@@ -2961,10 +3026,12 @@ function renderNextStageEvent() {
 
 function beginYear() {
   currentGameState.age = STARTING_AGE + currentGameState.demoYear - 1;
-  currentGameState.currentLifeStage = window.LifeStage.getLifeStage(currentGameState.age);
+  const policy = window.LifeStage.developmentPolicy(currentGameState.age);
+  currentGameState.currentLifeStage = policy.stageId;
+  if (!policy.contentAvailable) { showAge35Ending(); return; }
   establishmentEngine.syncHouseholdAges(currentGameState);
   showYearTransition();
-  if (isEstablishmentStage()) {
+  if (policy.directionMode === "event-inferred") {
     window.FamilyLife.migrate(currentGameState);
     currentGameState.annualFocus = window.FocusEngine.infer(currentGameState);
     window.FocusEngine.activate(currentGameState, currentGameState.annualFocus, window.FocusEngine.inspect(currentGameState, currentGameState.annualFocus).branch, false);
@@ -3272,7 +3339,9 @@ resumeSaveButton.addEventListener("click",async()=>{
       else if(currentEvent)renderEvent();
       else if(currentGameState.eventSchedule?.stageQueue?.length)renderNextStageEvent();
       else if(currentGameState.eventSchedule?.stageState==='year_start_focus'){
-        currentEvent=window.FocusEngine.choiceEvent(currentGameState);renderEvent();
+        if (window.LifeStage.developmentPolicy(currentGameState.age).directionMode === "annual-choice") {
+          currentEvent=window.FocusEngine.choiceEvent(currentGameState);renderEvent();
+        } else beginYear();
       }else{
         currentEvent=makeFallbackEvent(currentGameState.eventSchedule?.stageState??'year_start_events');renderEvent();
       }
@@ -3719,9 +3788,8 @@ function showMarketDrawer(onExit=null){
       clearNotifications('market', 'market');
       platformService.scheduleAutoSave(currentGameState,'market_purchase');
       const notices=window.MilestoneEngine.check(currentGameState);
-      showEconomyMessage([result.message,...notices].join(' '));
       renderEventStats();renderMarket();showMarketDrawer();
-      showDrawerFeedback(result.message,itemDialogContent,'success');
+      showDrawerFeedback([result.message,...notices].join(' '),itemDialogContent,'success');
     });
     button.disabled=!market.active||stock<=0||offer.expiresAt<=elapsed;
     if (offer.catalogId === 'field-offer') {

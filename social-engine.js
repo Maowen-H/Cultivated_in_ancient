@@ -71,10 +71,16 @@
 
   function migrateProfiles(state) {
     state.socialState ??= { knownIds: [], eventRecords: {}, pendingEvents: [], promises: [] };
-    state.socialState.knownIds ??= [];
+    state.socialState.knownIds = Array.isArray(state.socialState.knownIds) ? state.socialState.knownIds : [];
     state.socialState.eventRecords ??= {};
     state.socialState.pendingEvents ??= [];
     state.socialState.promises ??= [];
+    state.socialState.briefEncounters ??= {};
+    state.socialState.knownIds = [...new Set(state.socialState.knownIds.filter(id => id !== "protagonist" && state.relationships?.[id] && (state.socialPeople?.[id] || window.CHARACTER_DATA?.[id])))];
+    for (const [id, relation] of Object.entries(state.relationships ?? {})) {
+      if (id !== "protagonist" && (state.socialPeople?.[id] || window.CHARACTER_DATA?.[id])
+          && ((relation.value ?? 0) > 0 || relation.memories?.length || relation.sharedEvents?.length || id === state.spouseId)) markKnown(state, id);
+    }
     state.socialState.pendingMatchmakerInquiry = Array.isArray(state.socialState.pendingMatchmakerInquiry) ? state.socialState.pendingMatchmakerInquiry : [];
     Object.values(state.socialPeople ?? {}).forEach(ensureProfile);
     Object.entries(state.relationships ?? {}).forEach(([id, relation]) => {
@@ -160,6 +166,7 @@
   function introducePerson(state, templateId, initialValue = 1) {
     const template = data.peoplePool.find((person) => person.id === templateId);
     if (!template) return null;
+    const wasKnown = state.socialState?.knownIds?.includes(template.id);
     if (!state.relationships[template.id] && !canIntroduce(state)) return null;
     state.socialPeople[template.id] = ensureProfile({ ...template, ...(state.socialPeople[template.id] ?? {}), role: template.occupation,
       age: state.socialPeople[template.id]?.age ?? template.age + Math.max(0, (state.age ?? 15) - 15) });
@@ -176,6 +183,7 @@
       recordIntroduction(state);
     }
     markKnown(state, template.id);
+    if (!wasKnown) window.NotificationEngine?.markRelationMet(state, template.id);
     return state.relationships[template.id];
   }
 
@@ -192,12 +200,14 @@
     };
     recordIntroduction(state);
     markKnown(state, id);
+    window.NotificationEngine?.markRelationMet(state, id);
     return id;
   }
 
   function changeRelation(state, personId, delta, overrideStage = null) {
     const relation = state.relationships[personId];
     if (!relation) return null;
+    const wasKnown = state.socialState?.knownIds?.includes(personId);
     const before = relation.relationStage ?? stageForValue(relation.value ?? 0);
     relation.internalRelationValue = clampRelation((relation.internalRelationValue ?? relation.value ?? 0) + delta);
     relation.value = relation.internalRelationValue;
@@ -211,6 +221,7 @@
     state.relationshipHearts ??= {};
     state.relationshipHearts[personId] = window.FamilyLife?.relationshipValueToHearts(relation.value) ?? 0;
     if (relation.internalRelationValue > 0) markKnown(state, personId);
+    if (!wasKnown && state.socialState?.knownIds?.includes(personId)) window.NotificationEngine?.markRelationMet(state, personId);
     return { before, after: relation.relationStage };
   }
 
@@ -384,7 +395,20 @@
       return fixedCandidates[Math.floor(random() * fixedCandidates.length)];
     }
     const pool = candidates.length ? candidates : fallback;
+    const metBefore = pool.filter(person => state.socialState?.briefEncounters?.[person.id] && nowMonth(state) - state.socialState.briefEncounters[person.id].lastMonth >= 3);
+    if (metBefore.length && random() < .45) return metBefore[Math.floor(random() * metBefore.length)];
     return pool.length ? pool[Math.floor(random() * pool.length)] : null;
+  }
+  function meetingManner(person, asking = false) {
+    const traits = [...(person.tags ?? []), ...(person.traits ?? [])];
+    if (traits.includes("开朗")) return asking ? "笑着开口，把难处直说出来" : "笑着先向你打招呼";
+    if (traits.includes("谨慎")) return asking ? "迟疑片刻，先把缘由讲清" : "先说明来意，才慢慢说起近况";
+    if (traits.includes("内向")) return asking ? "轻声问你能否帮忙" : "轻声应答，听你说完才开口";
+    if (traits.includes("直率")) return asking ? "直截了当地说出请求" : "直截了当地问起你的来意";
+    if (traits.includes("势利")) return asking ? "先打量你的行装，再试探着开口" : "先打量你的行装，才谈起眼前的事";
+    if (traits.includes("温和")) return asking ? "温声解释难处，不催你答应" : "温声向你问好";
+    if (traits.includes("务实")) return asking ? "停下手里的活，直说眼前难处" : "一边忙手里的活，一边与你说话";
+    return asking ? "略有些不好意思地开口" : "带着笑意向你点头";
   }
 
   function eventRecord(state, eventId) {
@@ -443,20 +467,19 @@
   function buildMeeting(state, definition, random) {
     const person = chooseNewPerson(state, state.annualFocus, random);
     if (!person) return null;
-    const scenes = {
-      learning: `你在书摊前与${person.name}同时伸手取一本旧书。对方自称${person.occupation}，似乎也在打听县学消息。`,
-      trade: `${person.name}在市集核对一张货单，发现账目对不上，正四处询问熟悉本地行情的人。`,
-      farming: `田边水渠堵了一段，${person.name}卷起袖口正在清理，看上去对农事颇为熟悉。`,
-      community: `乡里办事时，${person.name}替人写了几封文书，与你在廊下碰了面。`,
-      rest: `你整理家中杂物时，${person.name}受人所托送来一件旧物。`,
-    };
+    state.socialPeople[person.id] ??= ensureProfile({ ...person });
+    const location = /书|先生|文书/.test(person.occupation ?? "") ? "书院门口" : /商|伙计/.test(person.occupation ?? "") ? "市集货棚" : /农|田/.test(person.occupation ?? "") ? "田间水渠" : /木匠/.test(person.occupation ?? "") ? "村口院墙旁" : state.annualFocus === "trade" ? "商路驿亭" : "节庆街口";
+    const manner = meetingManner(person);
+    const prior = state.socialState?.briefEncounters?.[person.id];
+    const intro = prior ? `你认出上次在${prior.place}擦肩而过的${person.name}。` : `你在${location}遇见${person.name}，对方是${person.occupation ?? "乡邻"}。`;
+    const helpLabel = /书|先生|文书/.test(person.occupation ?? "") ? "帮忙整理散落的书页" : /商|伙计/.test(person.occupation ?? "") ? "帮忙核对手边货单" : /木匠/.test(person.occupation ?? "") ? "帮忙扶稳木架" : "帮忙清理眼前水渠";
     return {
-      ...socialEventBase(definition, person), description: scenes[state.annualFocus] ?? `${person.name}在镇上与你有了一次短暂交谈。`,
+      ...socialEventBase(definition, person), description: `${intro}${manner}。${state.identityKey === "merchant-branch" ? "你正留意往来生意，便多听了两句。" : state.identityKey === "freeholder" ? "你刚从家田回来，恰好停下脚步。" : ""}`,
       options: [
-        { id: "meet-talk", label: "主动攀谈", result: "你们从眼前的小事聊起，彼此留下了姓名。", effects: {}, specialAction: { type: "social-meet", personId: person.id, delta: 2, memory: "你主动与对方攀谈" } },
-        { id: "meet-help", label: "先提供一点帮助", result: "你先把眼前难处处理好，对方认真记下了这份善意。", effects: {}, specialAction: { type: "social-meet", personId: person.id, delta: 2, memory: "初遇时你曾提供帮助", helpful: true } },
-        { id: "meet-polite", label: "保持礼貌，简单交谈", result: "你们互通姓名，没有贸然深交。", effects: {}, specialAction: { type: "social-meet", personId: person.id, delta: 1, memory: "初遇时彼此礼貌相待" } },
-        { id: "meet-ignore", label: "不予理会", result: "你们擦肩而过，这个人没有进入你的生活。", effects: {} },
+        { id: "meet-talk", label: "主动结交，互通姓名", result: "你们从眼前的小事聊起，彼此留下了姓名。", effects: {}, specialAction: { type: "social-meet", personId: person.id, delta: 2, memory: `初遇时在${location}主动攀谈` } },
+        { id: "meet-help", label: helpLabel, result: "你先把眼前难处处理好，对方认真记下了这份善意。", effects: {}, specialAction: { type: "social-meet", personId: person.id, delta: 2, memory: `初遇时在${location}提供帮助`, helpful: true } },
+        { id: "meet-polite", label: "礼貌寒暄几句", result: "你们互通姓名，没有贸然深交。", effects: {}, specialAction: { type: "social-meet", personId: person.id, delta: 1, memory: `初遇时在${location}礼貌相待` } },
+        { id: "meet-ignore", label: "今日先不深交", result: "你们擦肩而过，还没有正式结识。", effects: {}, specialAction: { type: "social-brief-encounter", personId: person.id, place: location } },
       ],
     };
   }
@@ -465,15 +488,16 @@
     const known = knownPeople(state);
     const participant = known.length ? known[Math.floor(random() * known.length)].person : chooseNewPerson(state, state.annualFocus, random);
     if (!participant) return null;
-    const isKnown = Boolean(state.relationships[participant.id]);
+    const isKnown = known.some(({ person }) => person.id === participant.id);
+    if (!isKnown) state.socialPeople[participant.id] ??= ensureProfile({ ...participant });
     return {
       ...socialEventBase(definition, participant),
-      description: `${["灯会", "庙会", "中秋小集"][Math.floor(random() * 3)]}上人声正盛，你${isKnown ? `遇见了${participant.name}` : `在一处摊位前认识了${participant.name}`}。不远处还有个孩子正着急寻找家人。`,
+      description: `${["灯会", "庙会", "中秋小集"][Math.floor(random() * 3)]}上人声正盛，你${isKnown ? `遇见了${participant.name}` : `在一处摊位前遇见${participant.name}，得知对方在做${participant.occupation ?? "乡里营生"}`}。不远处还有个孩子正着急寻找家人。`,
       options: [
         { id: "festival-together", label: isKnown ? "邀对方同行逛一程" : "自然地攀谈几句", result: "热闹的街市让谈话轻松了许多。", effects: {}, specialAction: { type: "social-meet", personId: participant.id, delta: 2, memory: "曾在节庆中一同游逛" } },
         { id: "festival-help", label: "先帮助走失的孩子", result: "你陪孩子找到家人，旁人也记住了你的热心。", effects: { stats: { reputation: 1 } }, specialAction: { type: "social-meet", personId: participant.id, delta: 1, memory: "节庆时一同帮助过走失者", helpful: true } },
         { id: "festival-news", label: "在摊边听听外地消息", result: "你没有久留，却听到几条可能有用的消息。", effects: { stats: { connections: 1 } }, specialAction: { type: "social-meet", personId: participant.id, delta: 1, memory: "节庆时交换过消息" } },
-        { id: "festival-leave", label: "不凑热闹，早些回家", result: "你避开拥挤，把时间留给家中事务。", effects: {} },
+        { id: "festival-leave", label: "不凑热闹，早些回家", result: "你避开拥挤，把时间留给家中事务。", effects: {}, ...(!isKnown ? { specialAction: { type: "social-brief-encounter", personId: participant.id, place: "节庆摊位" } } : {}) },
       ],
     };
   }
@@ -484,9 +508,29 @@
     const candidatePool = troubled.length ? troubled : known;
     const participant = candidatePool.length ? candidatePool[Math.floor(random() * candidatePool.length)].person : chooseNewPerson(state, state.annualFocus, random);
     if (!participant) return null;
+    if (!known.some(({ person }) => person.id === participant.id)) {
+      state.socialPeople[participant.id] ??= ensureProfile({ ...participant });
+      const place = /木匠/.test(participant.occupation ?? "") ? "村口新修的院墙旁" : /农|田/.test(participant.occupation ?? "") ? "田间水渠边" : /商|伙计/.test(participant.occupation ?? "") ? "市集货棚前" : "书院外的石阶旁";
+      const trouble = /木匠/.test(participant.occupation ?? "") ? "修整院墙时缺了几件趁手工具" : /农|田/.test(participant.occupation ?? "") ? "独自疏渠，眼看农时快到了" : /商|伙计/.test(participant.occupation ?? "") ? "一张货单与现货对不上" : "要替家里送一封急信，却不熟悉这条路";
+      const manner = meetingManner(participant, true);
+      const previous = state.socialState?.briefEncounters?.[participant.id];
+      const event = socialEventBase(definition, participant);
+      event.title = "路遇求助";
+      event.schedulerMeta.variantId = "first-help";
+      event.description = `${previous ? `你认出先前在${previous.place}遇过的` : `你在${place}遇到一位`}${participant.occupation ?? "乡邻"}${participant.name}。对方${trouble}，见你经过便${manner}，想请你搭把手。${state.identityKey === "freeholder" ? "你对附近田路尚算熟悉。" : ""}`;
+      event.options = [
+        { id: "first-help", label: "先帮对方解眼前难处", result: "你帮忙料理妥当，彼此也正式互通姓名。", effects: {}, specialAction: { type: "social-meet", personId: participant.id, delta: 2, memory: `初遇时在${place}帮过对方`, helpful: true } },
+        { id: "first-introduce", label: "指一条可行的办法", result: "你说清能找到的人手和去处，对方记下了你的姓名。", effects: {}, specialAction: { type: "social-meet", personId: participant.id, delta: 1, memory: `初遇时在${place}提供线索` } },
+        { id: "first-greet", label: "礼貌寒暄，改日再谈", result: "你们只互通姓名，往来留待以后。", effects: {}, specialAction: { type: "social-meet", personId: participant.id, delta: 1, memory: `初遇时在${place}礼貌寒暄` } },
+        { id: "first-decline", label: "婉言说明无暇相助", result: "你说清了难处，尚未与对方正式结识。", effects: {}, specialAction: { type: "social-brief-encounter", personId: participant.id, place } },
+      ];
+      return event;
+    }
+    const relation = state.relationships[participant.id];
+    const remembered = relation?.memories?.[0]?.text ?? relation?.currentSituation ?? "你们此前有过往来";
     return {
       ...socialEventBase(definition, participant),
-      description: `${participant.name}登门求助：家中房屋受损，眼下还差一笔修缮钱。对方没有逼你立刻答应，只希望得到一个明确答复。`,
+      description: `${participant.name}登门求助。你还记得${remembered}；如今对方家中房屋受损，还差一笔修缮钱，希望听到你的答复。`,
       options: [
         { id: "help-now", label: "拿出 2 两相助", conditions: { minStats: { money: 2 } }, result: "你没有多问，把能拿出的帮助交到对方手中。", effects: {}, specialAction: { type: "social-help-now", personId: participant.id, costWen: 2000 } },
         { id: "help-promise", label: "答应明年再帮忙", result: "你把困难说在前面，也郑重定下明年的约定。", effects: {}, specialAction: { type: "social-make-promise", personId: participant.id, description: "拿出二千文帮助修房", costWen: 2000, dueAfterMonths: 12 } },
@@ -695,11 +739,17 @@
       } else {
         debt.status = "forgiven"; delete state.flags["open-personal-loan"]; changeRelation(state, action.personId, 2); addMemory(state, action.personId, `debt-forgiven:${debt.debtId}`, "你免去了对方无力归还的借款", 4); addTagProgress(state, "重情", 2); notices.push("这笔借款已经免去。");
       }
+    } else if (action.type === "social-brief-encounter") {
+      state.socialState.briefEncounters ??= {};
+      const previous = state.socialState.briefEncounters[action.personId];
+      state.socialState.briefEncounters[action.personId] = { count: (previous?.count ?? 0) + 1, lastMonth: nowMonth(state), place: action.place ?? "乡里" };
+      notices.push("这次相遇已记下；尚未建立正式人物关系。");
     } else if (action.type === "social-meet") {
       const existed = Boolean(state.relationships[action.personId]);
       const wasKnown = state.socialState.knownIds.includes(action.personId);
-      if (!existed) introducePerson(state, action.personId, action.delta);
-      else changeRelation(state, action.personId, action.delta);
+      if (!existed) {
+        if (!introducePerson(state, action.personId, action.delta)) return { notices: ["这次未能互通姓名，往后仍可能再见。"] };
+      } else changeRelation(state, action.personId, action.delta);
       if (existed && !wasKnown && state.socialState.knownIds.includes(action.personId)) recordIntroduction(state);
       addMemory(state, action.personId, `${event.id}:${event.currentBeat}`, action.memory, action.delta >= 2 ? 2 : 1);
       if (action.helpful) addTagProgress(state, "乐于助人", 1);
@@ -857,6 +907,6 @@
     initialize, getPerson, findPersonIdByName, knownPeople, introducePerson, ensurePersonForName,
     ensureProfile, migrateProfiles,
     syncRelationStage, changeRelation, addMemory, addTagProgress, giveGift, addPromise,
-    nextDueStageEvent, advanceTime, phaseTriggerChance, selectEvent, applyAction, recordEvent,
+    nextDueStageEvent, advanceTime, phaseTriggerChance, selectEvent, buildMeeting, buildHelpRequest, applyAction, recordEvent,
   };
 })();
