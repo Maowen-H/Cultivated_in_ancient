@@ -266,7 +266,7 @@
     const traitPenalty = person.traits?.includes("多疑") && item.category === "gift" ? window.PERSONALITY_DATA.suspiciousGiftPenalty : 0;
     const delta = previous.length >= 2 || repeatedCategory ? gains.repeatedGift : disliked ? 0 : Math.max(0, baseDelta + traitBonus - traitPenalty);
     const stageChange = changeRelation(state, personId, delta);
-    state.giftHistory.push({ personId, itemId: item.id, category: item.category, year, month: nowMonth(state) });
+    state.giftHistory.push({ personId, itemId: item.id, itemName: item.name, craftedBy: item.craftedBy ?? null, category: item.category, year, month: nowMonth(state) });
     addMemory(state, personId, `gift:${item.id}:${nowMonth(state)}`, `你曾赠送${item.name}`, preferred || sickBonus ? 3 : 2);
     relation.availableEventLines.push(...(item.unlockedEvents ?? []));
     let reaction = sickBonus ? `${person.name}正为病情发愁，这份药材来得正及时。`
@@ -472,13 +472,16 @@
     const manner = meetingManner(person);
     const prior = state.socialState?.briefEncounters?.[person.id];
     const intro = prior ? `你认出上次在${prior.place}擦肩而过的${person.name}。` : `你在${location}遇见${person.name}，对方是${person.occupation ?? "乡邻"}。`;
+    const standing = state.careerId && (window.CareerEngine?.careers.find(job => job.id === state.careerId)?.monthlyIncome ?? 0) >= 3000
+      ? `对方听说你现任${state.careerIdentity}，说话显得郑重。` : '';
     const helpLabel = /书|先生|文书/.test(person.occupation ?? "") ? "帮忙整理散落的书页" : /商|伙计/.test(person.occupation ?? "") ? "帮忙核对手边货单" : /木匠/.test(person.occupation ?? "") ? "帮忙扶稳木架" : "帮忙清理眼前水渠";
     return {
-      ...socialEventBase(definition, person), description: `${intro}${manner}。${state.identityKey === "merchant-branch" ? "你正留意往来生意，便多听了两句。" : state.identityKey === "freeholder" ? "你刚从家田回来，恰好停下脚步。" : ""}`,
+      ...socialEventBase(definition, person), description: `${intro}${manner}。${standing}${state.identityKey === "merchant-branch" ? "你正留意往来生意，便多听了两句。" : state.identityKey === "freeholder" ? "你刚从家田回来，恰好停下脚步。" : ""}`,
       options: [
         { id: "meet-talk", label: "主动结交，互通姓名", result: "你们从眼前的小事聊起，彼此留下了姓名。", effects: {}, specialAction: { type: "social-meet", personId: person.id, delta: 2, memory: `初遇时在${location}主动攀谈` } },
         { id: "meet-help", label: helpLabel, result: "你先把眼前难处处理好，对方认真记下了这份善意。", effects: {}, specialAction: { type: "social-meet", personId: person.id, delta: 2, memory: `初遇时在${location}提供帮助`, helpful: true } },
         { id: "meet-polite", label: "礼貌寒暄几句", result: "你们互通姓名，没有贸然深交。", effects: {}, specialAction: { type: "social-meet", personId: person.id, delta: 1, memory: `初遇时在${location}礼貌相待` } },
+        ...(standing ? [{ id: 'meet-standing', label: `以${state.careerIdentity}身份听取来意`, result: '你先问清对方眼下的事，再留下方便联系的姓名。', effects: {}, specialAction: { type: 'social-meet', personId: person.id, delta: 1, memory: `初遇时以${state.careerIdentity}身份听取来意` } }] : []),
         { id: "meet-ignore", label: "今日先不深交", result: "你们擦肩而过，还没有正式结识。", effects: {}, specialAction: { type: "social-brief-encounter", personId: person.id, place: location } },
       ],
     };
@@ -490,9 +493,12 @@
     if (!participant) return null;
     const isKnown = known.some(({ person }) => person.id === participant.id);
     if (!isKnown) state.socialPeople[participant.id] ??= ensureProfile({ ...participant });
+    const craftedGift = isKnown ? [...(state.giftHistory ?? [])].reverse()
+      .find(entry => entry.personId === participant.id && entry.craftedBy === state.name) : null;
+    const giftEcho = craftedGift ? `对方仍带着你亲手做的${craftedGift.itemName}，说用着很合心意。` : '';
     return {
       ...socialEventBase(definition, participant),
-      description: `${["灯会", "庙会", "中秋小集"][Math.floor(random() * 3)]}上人声正盛，你${isKnown ? `遇见了${participant.name}` : `在一处摊位前遇见${participant.name}，得知对方在做${participant.occupation ?? "乡里营生"}`}。不远处还有个孩子正着急寻找家人。`,
+      description: `${["灯会", "庙会", "中秋小集"][Math.floor(random() * 3)]}上人声正盛，你${isKnown ? `遇见了${participant.name}` : `在一处摊位前遇见${participant.name}，得知对方在做${participant.occupation ?? "乡里营生"}`}。${giftEcho}不远处还有个孩子正着急寻找家人。`,
       options: [
         { id: "festival-together", label: isKnown ? "邀对方同行逛一程" : "自然地攀谈几句", result: "热闹的街市让谈话轻松了许多。", effects: {}, specialAction: { type: "social-meet", personId: participant.id, delta: 2, memory: "曾在节庆中一同游逛" } },
         { id: "festival-help", label: "先帮助走失的孩子", result: "你陪孩子找到家人，旁人也记住了你的热心。", effects: { stats: { reputation: 1 } }, specialAction: { type: "social-meet", personId: participant.id, delta: 1, memory: "节庆时一同帮助过走失者", helpful: true } },

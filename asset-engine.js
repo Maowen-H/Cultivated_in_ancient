@@ -72,12 +72,12 @@
     migrateResidence(s);
     s.homeReputationWaivers??=[];
     if(s.economy.balanceVersion!==2){
-      const hero=s.householdMembers?.protagonist;
-      if(hero&&s.careerId)hero.baseMonthlyIncome=Math.max(hero.baseMonthlyIncome??500,window.ECONOMY_CONFIG.development.careerIncome[s.careerId]??500);
       for(const offer of s.economy.market?.offers??[])offer.stock??=cfg().marketStock[offer.purchaseType]??1;
       if((s.spouseId||s.childIds?.length)&&s.residence.typeId==='bare'&&!s.flags?.['home-space-seen']){s.flags??={};s.flags['home-space-opportunity']=true;}
     }
     s.economy.balanceVersion=2;
+    const hero=s.householdMembers?.protagonist;
+    if(hero&&window.CareerEngine?.monthlyIncomeFor)hero.baseMonthlyIncome=window.CareerEngine.monthlyIncomeFor(s);
     applyFees(s);syncLand(s);return s;
   }
   function applyFees(s){

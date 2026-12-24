@@ -156,7 +156,7 @@ const economyConfig = window.ECONOMY_CONFIG;
 const economyEngine = window.EconomyEngine;
 const eventScheduler = window.EventScheduler;
 const eventSchedulerConfig = window.EVENT_SCHEDULER_CONFIG;
-const generalEventPool = [...window.GENERAL_EVENT_POOL, ...(window.ESTABLISHMENT_EVENT_POOL ?? []), ...(window.WEALTH_EVENTS ?? [])];
+const generalEventPool = [...window.GENERAL_EVENT_POOL, ...(window.ESTABLISHMENT_EVENT_POOL ?? []), ...(window.EXPANSION_EVENT_POOL ?? []), ...(window.WEALTH_EVENTS ?? [])];
 const mainlineCatalog = window.MAINLINE_CATALOG;
 const allMainlineEvents = [...storyData.eventChains, ...window.ADDITIONAL_MAINLINE_EVENTS];
 const socialEngine = window.SocialEngine;
@@ -188,16 +188,27 @@ function isEstablishmentStage() {
   return currentGameState && window.LifeStage.getLifeStage(currentGameState.age) === "establishment";
 }
 
+function isExpansionStage() {
+  return Boolean(currentGameState?.expansionStarted && currentGameState.demoYear >= EXPANSION_START_YEAR && currentGameState.demoYear <= EXPANSION_END_YEAR);
+}
+
+function isAdultEventStage() {
+  return isEstablishmentStage() || isExpansionStage();
+}
+
+const EXPANSION_START_YEAR = 21;
+const EXPANSION_END_YEAR = 64;
+
 function currentStageEndYear() {
-  return isEstablishmentStage() ? establishmentConfig.endDemoYear : DEMO_YEARS;
+  return isExpansionStage() ? EXPANSION_END_YEAR : isEstablishmentStage() ? establishmentConfig.endDemoYear : DEMO_YEARS;
 }
 
 function currentStageYearNumber() {
-  return isEstablishmentStage() ? currentGameState.demoYear - establishmentConfig.startDemoYear + 1 : currentGameState.demoYear;
+  return isExpansionStage() ? currentGameState.demoYear - EXPANSION_START_YEAR + 1 : isEstablishmentStage() ? currentGameState.demoYear - establishmentConfig.startDemoYear + 1 : currentGameState.demoYear;
 }
 
 function currentStageYearCount() {
-  return isEstablishmentStage() ? establishmentConfig.endDemoYear - establishmentConfig.startDemoYear + 1 : DEMO_YEARS;
+  return isExpansionStage() ? EXPANSION_END_YEAR - EXPANSION_START_YEAR + 1 : isEstablishmentStage() ? establishmentConfig.endDemoYear - establishmentConfig.startDemoYear + 1 : DEMO_YEARS;
 }
 
 const statLabels = {
@@ -1095,8 +1106,9 @@ function advanceEconomyMonths(months) {
   const summary = economyEngine.advanceMonths(currentGameState, months, economyConfig);
   socialEngine.advanceTime(currentGameState);
   const delayedNotices = eventScheduler.resolveDueConsequences(currentGameState, engine, characterData);
+  const careerNotices = window.CareerEngine.resolveDue(currentGameState);
   // 无需玩家决策的旧事回响随月度反馈呈现，避免重复确认卡。
-  const notices = [...currentGameState.economy.notices.splice(0), ...delayedNotices, ...window.MilestoneEngine.check(currentGameState)];
+  const notices = [...currentGameState.economy.notices.splice(0), ...delayedNotices, ...careerNotices, ...window.MilestoneEngine.check(currentGameState)];
   const noticeText = notices.length ? ` ${notices.join(" ")}` : "";
   showEconomyMessage(`过去 ${months} 个月，家庭结余共${summary.net >= 0 ? "增加" : "减少"} ${formatWen(Math.abs(summary.net))}。${noticeText}`);
   if (summary.net > 0) playSoundEffect(coinAudio);
@@ -1111,6 +1123,14 @@ function getGoalConfig() {
 }
 
 function renderStageGoal() {
+  if (isExpansionStage()) {
+    const achievements = currentGameState.careerAchievements?.length ?? 0;
+    stageGoalTitle.textContent = '兴业与守成 · 人生积累';
+    stageGoalBar.style.width = `${Math.round(currentStageYearNumber() / currentStageYearCount() * 100)}%`;
+    stageGoalProgress.textContent = `${currentGameState.age}岁 · 代表成果${achievements}项 · 当前${currentGameState.careerIdentity ?? '自由经营'}`;
+    annualGoalCard.hidden = true;
+    return;
+  }
   if (isEstablishmentStage() && currentGameState.secondStageGoal) {
     const goal = currentGameState.secondStageGoal;
     const wasCompleted = goal.completed;
@@ -1155,6 +1175,14 @@ function renderStageGoal() {
 }
 
 function showGoalDetails() {
+  if (isExpansionStage()) {
+    openToolDrawer('36—79岁人生积累', currentGameState.careerIdentity ?? '自由经营', stageGoalCard);
+    itemDialogContent.append(drawerSection('任职与成果', [
+      `当前职业：${currentGameState.careerIdentity ?? '尚未任职'}`,
+      ...((currentGameState.careerAchievements ?? []).map(entry => `${entry.age}岁 · ${entry.title}`)),
+    ], '仍可继续积累经历'));
+    return;
+  }
   if (isEstablishmentStage() && currentGameState.secondStageGoal) {
     const goal = currentGameState.secondStageGoal;
     openToolDrawer("22—35岁阶段目标", goal.title, stageGoalCard);
@@ -1282,7 +1310,7 @@ function fillList(container, entries, emptyText) {
 
 const inventoryCategoryLabels = {
   medicine: "药材", food: "粮食", book: "书籍", gift: "礼物",
-  seed: "种子", tool: "农具", special: "剧情物品",
+  seed: "种子", tool: "农具", craft: "手工作品", special: "剧情物品",
 };
 
 function makeItemDialogButton(label, handler, className = "secondary-button") {
@@ -1522,16 +1550,34 @@ function showCharacterDrawer(trigger) {
   renderAvatarPreview(portrait, currentGameState.avatar, "人物头像", currentGameState.age);
   const identity = document.createElement("p");
   identity.className = "drawer-lead";
-  identity.textContent = `${currentGameState.age}岁 · ${currentGameState.identity}${isEstablishmentStage() ? " · 随经历发展" : ` · 年度重心：${focusLabels[currentGameState.annualFocus] ?? "尚未选择"}`}`;
+  identity.textContent = `${currentGameState.age}岁 · ${currentGameState.identity}${isAdultEventStage() ? " · 随经历发展" : ` · 年度重心：${focusLabels[currentGameState.annualFocus] ?? "尚未选择"}`}`;
   const members = Object.values(currentGameState.householdMembers).map((member) => `${member.name} · ${member.relation} · ${economyEngine.memberHealthLabel(member)}`);
   const experiences = currentGameState.experiences.slice(-5).map((entry) => entry.label);
   const standing=[`出身：${currentGameState.identity}`,`功名：${currentGameState.examProgress?.rank ?? "未取得"}`,`职业：${currentGameState.careerId ? currentGameState.careerIdentity : "尚未任职"}`,...(currentGameState.careerHistory??[]).slice(-2).map(entry=>`${entry.age}岁正式担任${entry.name} · ${entry.source}`),...(currentGameState.examHistory??[]).slice(-2).map(entry=>`${entry.age}岁通过${entry.source}，取得${entry.rank}`),...(currentGameState.unlockedTitles??[]).map(title=>`称号：${title}`)];
   itemDialogContent.append(portrait, identity, drawerSection("身份与职业",standing,"尚未记录"), drawerSection("人物性格", [`已知性格 ${currentGameState.revealedPersonalityTraits?.length ?? 0}/6`, ...(currentGameState.revealedPersonalityTraits ?? [])], "仍在认识自己"), abilityDrawerSection(), drawerSection("家庭成员", members, "暂无家庭成员"), drawerSection("近期经历", experiences, "暂无重要经历"));
-  if (isEstablishmentStage()) {
+  if (isAdultEventStage()) {
     const tendency = window.FamilyLife.leadingTendency(currentGameState);
     if (tendency) itemDialogContent.append(drawerSection("近年倾向", [`近几年，家中渐以${tendency}为重。`], ""));
   }
   if (currentGameState.unlockedTitles?.length) itemDialogContent.append(drawerSection("身份与称号", currentGameState.unlockedTitles, ""));
+  if (currentGameState.careerId && currentGameState.age >= 15) {
+    itemDialogContent.append(makeItemDialogButton("辞去当前职业", () => {
+      if (!window.confirm(`辞去${currentGameState.careerIdentity}？之后仍可经营现有产业。`)) return;
+      const notices = window.CareerEngine.applyAction(currentGameState, { type: "career-resign" });
+      renderEventStats();
+      showCharacterDrawer(trigger);
+      if (notices.length) itemDialogContent.prepend(drawerSection("任职变动", notices, ""));
+      platformService.scheduleAutoSave(currentGameState, "career_resign");
+    }));
+    if (currentGameState.age >= 60) itemDialogContent.append(makeItemDialogButton("正式退休", () => {
+      if (!window.confirm(`从${currentGameState.careerIdentity}退休？普通工作保底将停止。`)) return;
+      const notices = window.CareerEngine.applyAction(currentGameState, { type: "career-retire" });
+      renderEventStats();
+      showCharacterDrawer(trigger);
+      itemDialogContent.prepend(drawerSection("任职变动", notices, ""));
+      platformService.scheduleAutoSave(currentGameState, "career_retire");
+    }));
+  }
 }
 
 function appendAssetOverview(target, { includeProjects = true } = {}) {
@@ -2113,6 +2159,7 @@ function renderFeedback(feedback) {
 const phaseLabels = {
   long_goal_intro: "十五岁 · 六年之志",
   second_stage_intro: "二十二岁 · 立业之志",
+  third_stage_intro: "三十六岁 · 兴业与守成",
   year_start_focus: "年初 · 年度重心",
   year_start_events: "年初 · 家庭与机会",
   midyear_events: "年中 · 人生抉择",
@@ -2287,7 +2334,7 @@ function buildLedgerStageEvent() {
     .filter((entry) => ["medical", "repair"].includes(entry.type))
     .reduce((sum, entry) => sum + entry.expense, 0);
   const net = income - expense;
-  const longGoal = isEstablishmentStage() ? null : getGoalConfig();
+  const longGoal = isAdultEventStage() ? null : getGoalConfig();
   let goalNote = "";
   if (longGoal?.id === "redeem-ancestral-home") {
     goalNote = currentGameState.flags["ancestral-home-redeemed"]
@@ -2399,7 +2446,7 @@ function applySpecialAction(option) {
     if (action.type === 'focus-reselect') currentGameState.focusReselectPending = true;
     return notices;
   }
-  if (action.type.startsWith("career-")) return window.CareerEngine.applyAction(currentGameState, action);
+  if (action.type.startsWith("career-")) return window.CareerEngine.applyAction(currentGameState, { ...action, failed: option.skillSucceeded === false });
   if (action.type === "research-resolve") return window.ResearchEngine.resolve(currentGameState, action);
   if (action.type === "general-investigate-partnership") {
     const goods=currentEvent.variantFacts?.goods??"货物";
@@ -2523,7 +2570,7 @@ function optionHint(option) {
   if (option.hint) return option.hint;
   if (option.skillCheck) {
     const current = currentGameState[option.skillCheck.stat] ?? 0;
-    const baseChance = isEstablishmentStage()
+    const baseChance = isAdultEventStage()
       ? window.FamilyLife.successChance(currentGameState, currentEvent, option)
       : Math.max(0.15, Math.min(0.95, option.skillCheck.baseChance + (current - option.skillCheck.suggested) * 0.025));
     const chance = Math.min(.95, baseChance + (currentGameState.annualFocus === 'learning' && currentEvent.id?.startsWith('exam-') ? .06 : 0));
@@ -2602,16 +2649,16 @@ function resolveEventOption(option) {
   let resolvedEffects = option.effects;
   if (option.skillCheck) {
     const current = currentGameState[option.skillCheck.stat] ?? 0;
-    const baseChance = isEstablishmentStage()
+    const baseChance = isAdultEventStage()
       ? window.FamilyLife.successChance(currentGameState, currentEvent, option)
       : Math.max(0.15, Math.min(0.95, option.skillCheck.baseChance + (current - option.skillCheck.suggested) * 0.025));
     const chance = Math.min(.95, baseChance + (currentGameState.annualFocus === 'learning' && currentEvent.id?.startsWith('exam-') ? .06 : 0));
     option.skillSucceeded = Math.random() <= chance;
     if (!option.skillSucceeded) {
-      resolvedEffects = option.failureEffects ?? (isEstablishmentStage()
+      resolvedEffects = option.failureEffects ?? (isAdultEventStage()
         ? { stats: { [option.skillCheck.stat]: 1 } }
         : option.effects);
-      option.dynamicResult = option.failureResult ?? (isEstablishmentStage()
+      option.dynamicResult = option.failureResult ?? (isAdultEventStage()
         ? "你没能把事情完全办成，但这次尝试留下了经验。"
         : option.result);
     }
@@ -2631,7 +2678,7 @@ function resolveEventOption(option) {
     feedback.notices.push(window.FocusEngine.activate(currentGameState, option.focus, option.focusBranch));
     feedback.notices.push(`本年目标：${annual.title}`, `完成条件：${statLabels[annual.stat]}达到 ${annual.target}，并经历 ${annual.requiredEvents} 次相关事件`, `奖励预览：${annual.reward}`);
   }
-  if (!isEstablishmentStage() && currentGameState.eventSchedule.stageState !== "year_start_focus"
+  if (!isAdultEventStage() && currentGameState.eventSchedule.stageState !== "year_start_focus"
       && progressionEngine.eventMatchesFocus(currentEvent, currentGameState.annualFocus)) {
     const focusStat = progressionData.annualGoals[currentGameState.annualFocus]?.stat;
     if (focusStat) {
@@ -2648,7 +2695,7 @@ function resolveEventOption(option) {
   }
   const personalityNotice = window.PersonalityEngine.discoverFromChoice(currentGameState, currentEvent, option);
   if (personalityNotice) feedback.notices.push(personalityNotice);
-  if (isEstablishmentStage()) feedback.notices.push(...window.FamilyLife.record(currentGameState, currentEvent, option));
+  if (isAdultEventStage()) feedback.notices.push(...window.FamilyLife.record(currentGameState, currentEvent, option));
   feedback.notices.push(...specialNotices);
   if (currentEvent.id.startsWith("annual-reward-") && currentGameState.annualGoal) currentGameState.annualGoal.rewarded = true;
   progressionEngine.updateAnnualGoal(currentGameState, currentEvent);
@@ -2669,7 +2716,7 @@ function resolveEventOption(option) {
     choiceId: option.id,
     choiceLabel: option.label,
   });
-  if (!isEstablishmentStage() && currentGameState.eventSchedule.stageState === "year_start_focus" && !currentGameState.eventSchedule.mainlineChosen) {
+  if (!isAdultEventStage() && currentGameState.eventSchedule.stageState === "year_start_focus" && !currentGameState.eventSchedule.mainlineChosen) {
     const selected = eventScheduler.chooseMainline(mainlineCatalog, currentGameState, getGameContext());
     debugStage("本局主线已选择", { mainline: selected.id });
     prepareYearStartQueue();
@@ -2681,6 +2728,12 @@ function resolveEventOption(option) {
     const noLand = currentGameState.age <= 23 ? window.FarmEngine.noLandEvent(currentGameState) : null;
     if (noLand) currentGameState.eventSchedule.stageQueue.unshift(noLand);
     if (currentGameState.economy.market.active && window.FarmEngine.owned(currentGameState) === 0) injectRewardMarketOffer('field-offer');
+  }
+  if (currentGameState.eventSchedule.stageState === 'year_start_focus' && !currentGameState.focusReselectPending
+      && !currentGameState.eventSchedule.stageQueue.some(event => event.id?.startsWith('farm-no-land:'))
+      && (window.CareerEngine.guaranteeDue(currentGameState) || Math.random() < 0.18)) {
+    const offer = window.CareerEngine.nextEvent(currentGameState);
+    if (offer) currentGameState.eventSchedule.stageQueue.push(offer);
   }
   eventOptions.hidden = true;
   eventResult.hidden = false;
@@ -2712,10 +2765,10 @@ function renderEvent({ focus = true } = {}) {
   stageModal.classList.toggle("event-card--goal-intro", currentEvent.id === "long-goal-intro");
   if (focus) stageModal.scrollTop = 0;
   if (displayMode === "chapter" && activeLifeTab !== "life") switchLifeTab("life");
-  statusFocus.parentElement.hidden = isEstablishmentStage();
+  statusFocus.parentElement.hidden = isAdultEventStage();
   stageModal.classList.toggle("event-card--reward", currentEvent.id?.startsWith("annual-reward-"));
   const month = currentGameState.economy?.calendar.month ?? 1;
-  eventProgress.textContent = `${month}月 · ${isEstablishmentStage() ? "立业期" : "六年"}进度 ${currentStageYearNumber()}/${currentStageYearCount()}`;
+  eventProgress.textContent = `${month}月 · ${isExpansionStage() ? "兴业期" : isEstablishmentStage() ? "立业期" : "六年"}进度 ${currentStageYearNumber()}/${currentStageYearCount()}`;
   eventCategory.textContent = currentEvent.category;
   eventTitle.textContent = currentEvent.title;
   eventDescription.textContent = currentEvent.description;
@@ -2906,13 +2959,13 @@ function prepareYearStartQueue() {
   const dueSocial = socialEngine.nextDueStageEvent(currentGameState);
   const repair = buildRepairStageEvent();
   const rumor = buildRumorStageEvent();
-  const urgentChild = isEstablishmentStage() ? window.FamilyLife.urgentChildEvent(currentGameState) : null;
+  const urgentChild = isAdultEventStage() ? window.FamilyLife.urgentChildEvent(currentGameState) : null;
   if (disease && queue.length<1) queue.push(disease);
   else if (dueSocial) queue.push(dueSocial);
   else if (repair) queue.push(repair);
   else if (urgentChild) queue.push(urgentChild);
   else if (rumor) queue.push(rumor);
-  else if (!isEstablishmentStage() && Math.random() < 0.12) {
+  else if (!isAdultEventStage() && Math.random() < 0.12) {
     const otherLines = mainlineCatalog.filter((line) => line.id !== currentGameState.eventSchedule.activeMainline?.id);
     const otherLine = randomItem(otherLines);
     const firstNode = allMainlineEvents.find((event) => event.id === otherLine?.eventIds[0]);
@@ -2944,7 +2997,11 @@ function prepareMidyearQueue() {
   if (disease && queue.length<2) queue.push(disease);
   else if (repair) queue.push(repair);
   else if (dueSocial) queue.push(dueSocial);
-  const focusEvent = eventScheduler.selectGeneral(generalEventPool, currentGameState, getGameContext(), engine, eventSchedulerConfig, { guaranteedFocus: !isEstablishmentStage() });
+  const careerPool = isExpansionStage() ? window.CareerEngine.scenePool(currentGameState) : [];
+  const pool = [...generalEventPool, ...careerPool];
+  const careerScene = careerPool.length && Math.random() < 0.55
+    ? eventScheduler.selectGeneral(careerPool, currentGameState, getGameContext(), engine, eventSchedulerConfig) : null;
+  const focusEvent = careerScene ?? eventScheduler.selectGeneral(pool, currentGameState, getGameContext(), engine, eventSchedulerConfig, { guaranteedFocus: !isAdultEventStage() });
   if (queue.length < 2) queue.push(focusEvent ?? makeFallbackEvent("midyear_events"));
   const consequence = queue.length < 2 ? buildDueConsequenceEvent() : null;
   if (consequence) queue.push(consequence);
@@ -2974,13 +3031,13 @@ function prepareYearEndQueue() {
   const disease = buildPendingDiseaseEvent();
   const repair = buildRepairStageEvent();
   const dueSocial = socialEngine.nextDueStageEvent(currentGameState);
-  const urgentChild = isEstablishmentStage() ? window.FamilyLife.urgentChildEvent(currentGameState) : null;
-  const familyEvent = urgentChild ?? (isEstablishmentStage() ? window.FamilyLife.household(currentGameState) : null);
+  const urgentChild = isAdultEventStage() ? window.FamilyLife.urgentChildEvent(currentGameState) : null;
+  const familyEvent = urgentChild ?? (isAdultEventStage() ? window.FamilyLife.household(currentGameState) : null);
   if (disease) queue.push(disease);
   if (repair && queue.length < 2) queue.push(repair);
   if (dueSocial && queue.length < 2) queue.push(dueSocial);
   if (familyEvent && queue.length < 2) queue.push(familyEvent);
-  const familyDevelopmentDue = isEstablishmentStage()
+  const familyDevelopmentDue = isAdultEventStage()
     && currentGameState.economy.calendar.monthsElapsed - (currentGameState.familyState?.lastFamilyDevelopmentMonth ?? 0) >= establishmentConfig.familyDevelopmentGuaranteeMonths;
   if (familyDevelopmentDue && queue.length < 2) {
     const developmentPool = generalEventPool.filter((event) => event.id?.startsWith("est-") && event.tags?.some((tag) => ["家庭", "人物", "资产", "经商", "务农"].includes(tag)));
@@ -2992,7 +3049,7 @@ function prepareYearEndQueue() {
   }
   const activeLine = currentGameState.eventSchedule.activeMainline;
   const currentProgress = activeLine ? (currentGameState.chainProgress[activeLine.id] ?? 0) : 0;
-  const shouldAdvanceMainline = !isEstablishmentStage() && activeLine && currentProgress < 4 && (currentGameState.demoYear <= 4 || 7 - currentGameState.demoYear <= 4 - currentProgress);
+  const shouldAdvanceMainline = !isAdultEventStage() && activeLine && currentProgress < 4 && (currentGameState.demoYear <= 4 || 7 - currentGameState.demoYear <= 4 - currentProgress);
   if (shouldAdvanceMainline && queue.length < 2) {
     const mainlineEvent = eventScheduler.selectMainlineEvent(mainlineCatalog, allMainlineEvents, currentGameState, getGameContext(), engine);
     if (mainlineEvent) queue.push(mainlineEvent);
@@ -3025,10 +3082,10 @@ function renderNextStageEvent() {
 }
 
 function beginYear() {
-  currentGameState.age = STARTING_AGE + currentGameState.demoYear - 1;
+  currentGameState.age = STARTING_AGE + currentGameState.demoYear - 1 + (currentGameState.expansionStarted ? 1 : 0);
   const policy = window.LifeStage.developmentPolicy(currentGameState.age);
   currentGameState.currentLifeStage = policy.stageId;
-  if (!policy.contentAvailable) { showAge35Ending(); return; }
+  if (!policy.contentAvailable) { if (currentGameState.expansionStarted) showAge79Summary(); else showAge35Ending(); return; }
   establishmentEngine.syncHouseholdAges(currentGameState);
   showYearTransition();
   if (policy.directionMode === "event-inferred") {
@@ -3093,8 +3150,8 @@ function enterYearLedger() {
   }
   if (outcome?.result) currentGameState.economy.notices.push(outcome.result);
   feedback.notices.push(...window.MilestoneEngine.check(currentGameState));
-  const rewardEvent = isEstablishmentStage() ? null : buildAnnualRewardEvent();
-  const longGoalOpportunity = isEstablishmentStage() ? null : buildLongGoalOpportunityEvent();
+  const rewardEvent = isAdultEventStage() ? null : buildAnnualRewardEvent();
+  const longGoalOpportunity = isAdultEventStage() ? null : buildLongGoalOpportunityEvent();
   currentGameState.eventSchedule.stageQueue = [longGoalOpportunity, rewardEvent, buildLedgerStageEvent()].filter(Boolean);
   platformService.scheduleAutoSave(currentGameState, "year_ledger");
   renderNextStageEvent();
@@ -3137,7 +3194,7 @@ function advanceStageAfterResult() {
     renderNextStageEvent();
     return;
   }
-  if (stage === "long_goal_intro" || stage === "second_stage_intro") beginYear();
+  if (["long_goal_intro", "second_stage_intro", "third_stage_intro"].includes(stage)) beginYear();
   else if (stage === "year_start_focus") {
     if (currentGameState.eventSchedule.stageQueue.length) {
       setStageState("year_start_events");
@@ -3233,16 +3290,61 @@ function showAge35Ending() {
   chapterHookTitle.textContent = "第三阶段：家业与传承";
   chapterHookText.textContent = `下一阶段倾向：${summary.nextInclination}。伴侣、子女、家业、关系与未完承诺都已经保存在当前人生中。`;
   chapterHookOptions.replaceChildren();
-  chapterHookStatus.textContent = "36岁以后的正式内容开发中；35岁不是死亡或终局。";
-  continueLifeButton.hidden = true;
-  endingComingSoon.textContent = "第三阶段：家业与传承，开发中";
+  chapterHookStatus.textContent = "三十六岁起，职业、家业和旧日关系会继续带来新机会。";
+  continueLifeButton.hidden = false;
+  endingComingSoon.textContent = "下一阶段：36—79岁 · 兴业与守成";
   platformService.scheduleAutoSave(currentGameState, "age_35_summary");
   platformService.LeaderboardService.submitScore("family_score", platformService.calculateFamilyScore(currentGameState), { age: 35, goalId: goal?.id ?? null });
   document.title = `三十五岁人生小结｜${GAME_NAME}`;
   endingTitle.focus({ preventScroll: true });
 }
 
+function showAge79Summary() {
+  currentGameState.age = 79;
+  currentGameState.currentLifeStage = 'expansion';
+  const achievements = currentGameState.careerAchievements ?? [];
+  currentGameState.stage79Summary ??= {
+    age: 79, careerId: currentGameState.careerId, moneyWen: currentGameState.moneyWen,
+    achievementIds: achievements.map(entry => entry.sourceEventId), month: currentGameState.economy.calendar.monthsElapsed,
+  };
+  eventScreen.hidden = true;
+  stageModalBackdrop.hidden = true;
+  stageModal.hidden = true;
+  endingScreen.hidden = false;
+  endingEyebrow.textContent = '第三阶段人生小结';
+  avatarSystem.render(endingAvatar, currentGameState);
+  endingTitle.textContent = '七十九岁 · 兴业与守成';
+  endingAge.textContent = `79岁 · ${currentGameState.name} · ${currentGameState.identity}`;
+  endingGoalStatus.textContent = achievements.length ? `代表成果 ${achievements.length} 项` : '仍在积累';
+  endingGoalText.textContent = currentGameState.careerIdentity ?? '自由经营家业';
+  endingSummary.textContent = `${currentGameState.name}走过兴业与守成的岁月。${currentGameState.careerId ? `如今仍担任${currentGameState.careerIdentity}。` : '未以正式职业定义自己。'}${achievements.length ? `留下了${achievements.map(entry => entry.title).join('、')}。` : '旧日经历与家业仍有回响。'}这一生尚未到结局。`;
+  endingMoney.textContent = `${formatLiang(currentGameState.money)} 两（${formatWen(currentGameState.moneyWen)}）`;
+  endingLand.textContent = `${currentGameState.land} 亩`;
+  endingReputation.textContent = currentGameState.reputation;
+  const strongest = ['intellect', 'farming', 'commerce', 'charm', 'diligence'].sort((a, b) => currentGameState[b] - currentGameState[a])[0];
+  endingAbility.textContent = `${statLabels[strongest]} ${currentGameState[strongest]}`;
+  fillList(endingExperiences, currentGameState.experiences.filter(entry => entry.age >= 36).slice(-6).map(entry => `${entry.age}岁 · ${entry.label}`), '这些年平稳度过');
+  fillList(endingRelationships, [
+    currentGameState.spouseId ? `伴侣：${currentGameState.householdMembers[currentGameState.spouseId]?.name ?? '仍在身边'}` : '未婚',
+    ...currentGameState.childIds.map(id => currentGameState.householdMembers[id]).filter(Boolean).map(child => `子女：${child.name} · ${child.age}岁`),
+  ], '暂无家庭记录');
+  fillList(endingItems, [
+    `家业资产 ${Object.keys(currentGameState.assets ?? {}).length} 项`,
+    ...achievements.map(entry => `${entry.age}岁 · ${entry.title}`),
+  ], '家业仍在继续');
+  chapterHookTitle.textContent = '下一阶段：暮年与人生结局';
+  chapterHookText.textContent = '80岁以后的正式内容尚未开放；当前人生与未完约定已保存在存档中。';
+  chapterHookOptions.replaceChildren();
+  chapterHookStatus.textContent = '七十九岁小结不是寿终。';
+  continueLifeButton.hidden = true;
+  endingComingSoon.textContent = '80—100岁 · 待开发';
+  platformService.scheduleAutoSave(currentGameState, 'age_79_summary');
+  document.title = `七十九岁人生小结｜${GAME_NAME}`;
+  endingTitle.focus({ preventScroll: true });
+}
+
 function showEnding() {
+  if (isExpansionStage() || currentGameState.stage79Summary) { showAge79Summary(); return; }
   if (isEstablishmentStage() || currentGameState.age >= 35 || currentGameState.demoYear >= establishmentConfig.endDemoYear) {
     showAge35Ending();
     return;
@@ -3329,7 +3431,8 @@ resumeSaveButton.addEventListener("click",async()=>{
     [welcomeScreen,genderScreen,identityScreen,familyScreen,profileScreen,childhoodScreen,openingScreen,endingScreen].forEach(screen=>{screen.hidden=true;});
     startBackgroundMusic();
     checkRealConstruction();
-    if(currentGameState.stage35Summary&&currentGameState.age>=35){showAge35Ending();}
+    if(currentGameState.stage79Summary){showAge79Summary();}
+    else if(currentGameState.stage35Summary&&currentGameState.age>=35&&!currentGameState.expansionStarted){showAge35Ending();}
     else if(currentGameState.age===21&&currentGameState.eventSchedule?.stageState==='year_end_ledger'&&!currentGameState.activeEvent){showEnding();}
     else{
       eventScreen.hidden=false;
@@ -3684,6 +3787,27 @@ drawerHandle.addEventListener("pointerup", event => {
 continueLifeButton.addEventListener("click", () => {
   if (!currentGameState || currentGameState.age < 21) return;
   currentGameState = engine.migrateState(currentGameState);
+  if (currentGameState.stage35Summary && !currentGameState.expansionStarted) {
+    currentGameState.expansionStarted = true;
+    currentGameState.demoYear = EXPANSION_START_YEAR;
+    currentGameState.age = 36;
+    currentGameState.currentLifeStage = 'expansion';
+    currentGameState.annualGoal = null;
+    currentGameState.eventSchedule.stageQueue = [];
+    establishmentEngine.syncHouseholdAges(currentGameState);
+    endingScreen.hidden = true;
+    eventScreen.hidden = false;
+    switchLifeTab('life');
+    setStageState('third_stage_intro');
+    currentEvent = { id: 'third-stage-intro', category: '新的人生阶段', displayMode: 'chapter',
+      title: '三十六岁 · 兴业与守成',
+      description: `这些年积下的职业、田产、亲友与旧约仍在。${currentGameState.careerId ? `你继续担任${currentGameState.careerIdentity}，也可转行或辞职。` : '你可以继续自由营生，也可能收到新的任职邀请。'}`,
+      options: [{ id: 'enter-expansion', label: '继续这一生', result: '你把旧日经历带进新的年岁，照常料理家业与人情。', effects: {} }],
+      schedulerMeta: { type: 'system', primaryTag: '阶段', variantId: 'expansion', participant: null } };
+    renderEvent();
+    platformService.scheduleAutoSave(currentGameState, 'entered_age_36');
+    return;
+  }
   const goal = establishmentEngine.initializeStage(currentGameState);
   endingScreen.hidden = true;
   eventScreen.hidden = false;

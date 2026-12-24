@@ -267,7 +267,7 @@
 
   function migrateState(state) {
     if (!state || typeof state !== "object") return state;
-    state.stateVersion = 6;
+    state.stateVersion = 7;
     state.saveVersion = Math.max(2, Number(state.saveVersion) || 0);
     state.farming = Number.isFinite(state.farming) ? state.farming : 0;
     state.baseAbilities = { farming: state.baseAbilities?.farming ?? Math.min(8, Math.max(3, state.farming || 3)), ...(state.baseAbilities ?? {}) };
@@ -290,11 +290,14 @@
     state.familyEvents = Array.isArray(state.familyEvents) ? state.familyEvents : [];
     state.expandedAssets = state.expandedAssets ?? {};
     state.stage35Summary = state.stage35Summary ?? null;
+    state.stage79Summary = state.stage79Summary ?? null;
+    state.expansionStarted = Boolean(state.expansionStarted);
     state.eventChains = state.eventChains ?? {};
     if (!state.identityKey && state.identity) {
       state.identityKey = Object.entries(window.IDENTITY_DATA ?? {}).find(([, identity]) => identity.name === state.identity)?.[0] ?? null;
     }
     window.EstablishmentEngine?.migrateState(state);
+    window.CareerEngine?.migrate(state);
     window.PersonalityEngine?.migrate(state);
     if (state.economy?.market) {
       const market = state.economy.market;
@@ -307,13 +310,13 @@
       if (!market.active) market.offers = [];
       if (market.lastOpenedYear == null && market.active) market.lastOpenedYear = Math.floor(elapsed / 12);
     }
-    if (state.careerId && state.householdMembers?.protagonist) {
+    if (state.householdMembers?.protagonist) {
       const job = window.CareerEngine?.careers.find(entry => entry.id === state.careerId);
       if (job) {
         state.householdMembers.protagonist.occupation = job.name;
-        state.householdMembers.protagonist.baseMonthlyIncome = window.ECONOMY_CONFIG.development.careerIncome[job.id] ?? job.monthlyIncome;
         state.careerIdentity = job.name;
       }
+      if (window.CareerEngine?.monthlyIncomeFor) state.householdMembers.protagonist.baseMonthlyIncome = window.CareerEngine.monthlyIncomeFor(state);
     }
     window.LongProjectEngine?.migrate(state);
     window.FarmEngine?.migrate(state);

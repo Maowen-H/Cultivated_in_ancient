@@ -14,6 +14,7 @@
   const hasAssetType = (state, type) => Object.values(state.assets ?? {}).some((asset) => asset.type === type || asset.templateId === type);
 
   function currentLifeStage(state) {
+    if (state.expansionStarted && state.demoYear <= 64 && state.age === 80) return "expansion";
     return window.LifeStage?.getLifeStage(state.age) ?? (state.age <= 21 ? "youth" : "establishment");
   }
 
@@ -50,6 +51,7 @@
     if(event.id==="est-old-friend-cooperation" && !window.SocialEngine?.knownPeople(state)?.some(({person,relation})=>person.id!==state.spouseId&&!["陌生","对手","仇怨"].includes(relation.relationStage)))return false;
     if (event.id === "general-personal-loan" && !window.SocialEngine?.knownPeople(state)?.length) return false;
     if (event.id === "wealth-friend-return" && !window.SocialEngine?.knownPeople(state)?.some(({ relation }) => (relation.memories ?? []).some(memory => /帮助|帮忙|照应|相助/.test(memory.text ?? "")))) return false;
+    if (event.id === "exp-old-acquaintance" && !window.SocialEngine?.knownPeople(state)?.length) return false;
     if (event.actorScope && !window.FamilyLife?.eligibleActors(state, event).length) return false;
     if (event.id?.startsWith("est-spouse-") || event.id === "est-anniversary") {
       const spouseEventsThisYear = (state.eventSchedule?.history ?? []).filter((entry) => entry.age === state.age && (entry.eventId?.startsWith("est-spouse-") || entry.eventId === "est-anniversary")).length;
@@ -85,10 +87,14 @@
     weight *= event.focusWeightModifiers?.[focus] ?? 1;
     weight *= event.annualFocusWeights?.[focus] ?? 1;
     weight *= event.lifeStageWeights?.[currentLifeStage(state)] ?? 1;
+    if (currentLifeStage(state) === 'expansion') {
+      const agePhase = state.age < 50 ? 'growth' : state.age < 60 ? 'peak' : 'stewardship';
+      weight *= event.expansionAgeWeights?.[agePhase] ?? 1;
+    }
     weight *= window.PersonalityEngine?.eventModifier(state, event.tags ?? []) ?? 1;
     const activeGoalId = state.secondStageGoal?.id ?? state.stageGoal?.id;
     weight *= event.longTermGoalWeights?.[activeGoalId] ?? 1;
-    if (currentLifeStage(state) === "establishment") {
+    if (["establishment", "expansion"].includes(currentLifeStage(state))) {
       const tendencyTags = { study: ["求学"], business: ["经商", "投资"], farming: ["务农", "天气"], social: ["人物", "人情"], family: ["家庭"], stability: ["家庭", "生活"] };
       const recent = (state.hiddenTendencies ?? []).filter((entry) => nowMonth(state) - entry.month < 48);
       const matches = recent.filter((entry) => tendencyTags[entry.key]?.some((tag) => event.tags.includes(tag))).length;

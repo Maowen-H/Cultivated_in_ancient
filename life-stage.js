@@ -3,7 +3,7 @@
     { id: "childhood", minAge: 0, maxAge: 14, label: "童年成长", directionMode: "automatic", contentAvailable: true },
     { id: "youth", minAge: 15, maxAge: 21, label: "少年立志", directionMode: "annual-choice", contentAvailable: true },
     { id: "establishment", minAge: 22, maxAge: 35, label: "立业与成家", directionMode: "event-inferred", contentAvailable: true },
-    { id: "expansion", minAge: 36, maxAge: 79, label: "兴业与守成", directionMode: "event-inferred", contentAvailable: false },
+    { id: "expansion", minAge: 36, maxAge: 79, label: "兴业与守成", directionMode: "event-inferred", contentAvailable: true },
     { id: "elder", minAge: 80, maxAge: 100, label: "暮年与人生结局", directionMode: "event-inferred", contentAvailable: false },
   ]);
 

@@ -77,6 +77,11 @@ async function step(tab, focus) {
   return tab.evaluate(`(() => {
     const s = currentGameState;
     const before = { age: s.age, year: s.demoYear, month: s.economy.calendar.monthsElapsed, stage: s.eventSchedule.stageState, event: currentEvent?.id, queue: s.eventSchedule.stageQueue.length };
+    if (itemDialog.open) {
+      const naming = [...itemDialogContent.querySelectorAll('button')].find(button => button.textContent.includes('确认姓名'));
+      if (naming) naming.click(); else itemDialog.close();
+      return {...before, action:'close-drawer'};
+    }
     if (!endingScreen.hidden) {
       if (!continueLifeButton.hidden) { continueLifeButton.click(); return {...before, action:'continue-life'}; }
       return {...before, action:'ending'};
@@ -84,11 +89,14 @@ async function step(tab, focus) {
     if (!eventResult.hidden) { nextEventButton.click(); return {...before, action:'next', disabled:nextEventButton.disabled}; }
     const buttons = [...eventOptions.querySelectorAll('button:not([disabled])')];
     if (!buttons.length) return {...before, action:'no-option', text:eventOptions.textContent};
-    const focused = s.eventSchedule.stageState === 'year_start_focus' ? buttons.find(button => button.textContent.includes(${JSON.stringify(focus)})) : null;
-    const farmChoice = currentEvent?.id?.startsWith('farm-no-land:') ? buttons.find(button => /帮耕|租1亩/.test(button.textContent)) : null;
-    const preferred = focused ?? farmChoice ?? buttons.find(button => /照常|暂缓|留下|谢过|暂不|普通|妥当/.test(button.textContent)) ?? buttons[0];
+    const labelOf = button => button.querySelector('.event-option-label')?.textContent ?? button.textContent;
+    const focused = s.eventSchedule.stageState === 'year_start_focus' ? buttons.find(button => labelOf(button).includes(${JSON.stringify(focus)})) : null;
+    const farmChoice = currentEvent?.id?.startsWith('farm-no-land:') ? buttons.find(button => /帮耕|租1亩/.test(labelOf(button))) : null;
+    const careerAccept = ['谋生机会','挖角邀约','同业邀约','晚年邀约'].includes(currentEvent?.category)
+      ? buttons.find(button => /接任|转任/.test(labelOf(button)) && !/暂|拒/.test(labelOf(button))) : null;
+    const preferred = focused ?? farmChoice ?? careerAccept ?? buttons.find(button => /照常|暂缓|留下|谢过|暂不|普通|妥当/.test(labelOf(button))) ?? buttons[0];
     preferred.click();
-    return {...before, action:'choose', choice:preferred.textContent.slice(0,70), resultHidden:eventResult.hidden};
+    return {...before, action:'choose', choice:labelOf(preferred).slice(0,70), resultHidden:eventResult.hidden};
   })()`);
 }
 
@@ -100,13 +108,15 @@ function validate(snapshot) {
     && snapshot.batches.every(batch => Number.isFinite(batch.acres) && batch.acres > 0);
 }
 
-async function runLife(seed, identityIndex, focus) {
+async function runLife(seed, identityIndex, focus, { targetAge = 35 } = {}) {
   const tab = await BrowserTab.open(seed);
   const path = [];
+  const careerChoices = [];
   try {
     const setupResult = await setup(tab, identityIndex);
-    for (let i = 0; i < 750; i++) {
+    for (let i = 0; i < (targetAge > 35 ? 1600 : 750); i++) {
       const result = await step(tab, focus);
+      if (result.event?.startsWith('career-') && result.action === 'choose') careerChoices.push({ event: result.event, choice: result.choice });
       path.push(result);
       if (path.length > 20) path.shift();
       if (result.action === 'no-option') throw new Error(`stalled: ${JSON.stringify(result)}`);
@@ -114,7 +124,8 @@ async function runLife(seed, identityIndex, focus) {
       const snapshot = await tab.evaluate('({age:currentGameState.age,moneyWen:currentGameState.moneyWen,seeds:currentGameState.farm?.seeds??{},crops:currentGameState.farm?.harvestInventory??{},batches:currentGameState.farm?.batches??[],stage:currentGameState.eventSchedule.stageState,event:currentEvent?.id,resultHidden:eventResult.hidden,ending:!endingScreen.hidden})');
       if (!validate(snapshot)) throw new Error(`invalid-state: ${JSON.stringify(snapshot)}`);
       if (result.action === 'next' && result.disabled && !snapshot.ending && !snapshot.resultHidden && snapshot.event === result.event) throw new Error(`stalled: ${JSON.stringify(result)}`);
-      if (snapshot.age >= 35 && snapshot.ending) return { ok: true, seed, identity: setupResult.identity, steps: i + 1 };
+      if (snapshot.age >= targetAge && snapshot.ending) return { ok: true, seed, identity: setupResult.identity, steps: i + 1,
+        ...(targetAge > 35 ? { careerChoices: careerChoices.slice(-12), ...await tab.evaluate('({achievements:currentGameState.careerAchievements?.length??0,careerHistoryCount:currentGameState.careerHistory?.length??0,careerId:currentGameState.careerId,maxCareerMerit:Math.max(0,...Object.values(currentGameState.careerMerit??{})),expansionEvents:currentGameState.eventSchedule.history.filter(entry=>entry.eventId?.startsWith("exp-")).length,careerScenes:currentGameState.eventSchedule.history.filter(entry=>entry.eventId?.startsWith("career-scene-")).length,abilities:[currentGameState.intellect,currentGameState.commerce,currentGameState.farming,currentGameState.diligence],availableJobs:CareerEngine.available(currentGameState).length,careerClock:currentGameState.careerClock})') } : {}) };
     }
     throw new Error('step limit reached');
   } catch (error) {

@@ -293,7 +293,7 @@
 
   function syncHouseholdAges(state) {
     const month = nowMonth(state);
-    state.age = 15 + Math.floor(month / 12);
+    state.age = 15 + Math.floor(month / 12) + (state.expansionStarted ? 1 : 0);
     Object.values(state.householdMembers ?? {}).forEach((member) => {
       if (member.role === "child" || member.roleType === "minorChild" || member.roleType === "adultChild") {
         member.ageMonths = Math.max(0, month - member.birthMonth);

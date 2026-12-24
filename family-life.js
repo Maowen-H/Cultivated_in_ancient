@@ -143,6 +143,7 @@
   }
   function personal(s){
     migrate(s);
+    window.CareerEngine?.migrate(s);
     const trial = window.CareerEngine?.trialEvent(s);
     if (trial) return attachActors(s, trial);
     const referral = window.CareerEngine?.referralEvent(s);
@@ -151,6 +152,18 @@
       const promised = window.CareerEngine?.nextEvent(s);
       if (promised) return attachActors(s, promised);
     }
+    if (window.CareerEngine?.guaranteeDue(s)) {
+      const promised = window.CareerEngine.nextEvent(s);
+      if (promised) return attachActors(s, promised);
+    }
+    if (s.age >= 36 && s.careerId && Math.random() < 0.18) {
+      const negotiation = window.CareerEngine?.negotiationEvent(s);
+      if (negotiation) return attachActors(s, negotiation);
+    }
+    if (s.age >= 36) {
+      const special = window.CareerEngine?.specialOpportunity(s);
+      if (special) return attachActors(s, special);
+    }
     const urgent=livelihood(s);
     if(urgent)return urgent;
     const studyYears=s.hiddenTendencies.filter(entry=>entry.key==="study"&&month(s)-entry.month<48).length;
@@ -158,7 +171,11 @@
       const exam=window.ExamEngine?.nextEvent(s);
       if(exam)return attachActors(s,exam);
     }
-    if(Math.random()<0.3){
+    const careerClock=window.CareerEngine?.migrate(s);
+    const now=s.economy?.calendar?.monthsElapsed??0;
+    const longNoOffer=careerClock && now-(careerClock.lastOfferMonth??careerClock.firstEligibleMonth)>=24;
+    const longUnemployed=careerClock && !s.careerId && careerClock.rejectedWhileUnemployed && now-careerClock.unemployedSinceMonth>=24;
+    if(Math.random()<(longNoOffer||longUnemployed?0.62:0.3)){
       const career=window.CareerEngine?.nextEvent(s);
       if(career)return attachActors(s,career);
     }

@@ -28,3 +28,7 @@ temp/
 .env
 .env.*
 !.env.example
+
+# Private game design documents
+/docs/
+/AGENTS.md
